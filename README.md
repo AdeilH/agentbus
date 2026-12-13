@@ -11,11 +11,11 @@
 [![Latest release](https://img.shields.io/github/v/release/staysup/agentbus)](https://github.com/staysup/agentbus/releases)
 [![CI](https://github.com/StaysUp/agentbus/actions/workflows/ci.yml/badge.svg)](https://github.com/StaysUp/agentbus/actions/workflows/ci.yml)
 
-[Quickstart](#quickstart) &nbsp;&bull;&nbsp; [Demo](https://github.com/StaysUp/agentbus/releases/tag/v0.6.15) &nbsp;&bull;&nbsp; [Docs](#docs) &nbsp;&bull;&nbsp; [Principles](DESIGN_PRINCIPLES.md) &nbsp;&bull;&nbsp; [Cockpit](https://github.com/StaysUp/agentbus-cockpit) &nbsp;&bull;&nbsp; [Releases](https://github.com/staysup/agentbus/releases)
+[Quickstart](#quickstart) &nbsp;&bull;&nbsp; [Demo](https://github.com/StaysUp/agentbus/releases/tag/v0.6.16) &nbsp;&bull;&nbsp; [Docs](#docs) &nbsp;&bull;&nbsp; [Principles](DESIGN_PRINCIPLES.md) &nbsp;&bull;&nbsp; [Cockpit](https://github.com/StaysUp/agentbus-cockpit) &nbsp;&bull;&nbsp; [Releases](https://github.com/staysup/agentbus/releases)
 
 </div>
 
-[![AgentBus 0.6.15: a CTO agent hands work to an engineer, a reviewer in a sandbox finds real bugs, and the map shows who asked whom, live. Click to watch the 1-minute demo.](assets/cockpit-0615.png)](https://github.com/StaysUp/agentbus/releases/tag/v0.6.15)
+[![AgentBus 0.6.16: a founder agent hires a team from one brief, Claude and Gemini build at the same time, Codex checks the work until it finds nothing, and the map shows who asked whom and what it cost. Click to watch the 90-second demo.](assets/founder-0616.png)](https://github.com/StaysUp/agentbus/releases/tag/v0.6.16)
 
 AgentBus runs the coding agents you already have: Claude Code, Codex, Antigravity, OpenCode or any
 OpenRouter model. It sits between them and the model vendors, and it records every step.
