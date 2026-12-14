@@ -1119,6 +1119,28 @@ func (r *Replayer) storedIdentity(calls []store.Call, prompt string) (id string,
 	return "", false, unread, nil
 }
 
+// Forget drops what the replayer keeps of (session, turn) once its run is
+// over: the turn's own entries and the history it carried, the earlier turn
+// it replays from. A runner reads that history from control's record, and
+// keeps none of it past its turn (runner/history.go). A turn of the session
+// that runs next has entries of its own, keyed by it and its earlier turn.
+func (r *Replayer) Forget(session, turn string) {
+	k := [2]string{session, turn}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ti, ok := r.turns[k]; ok && ti.from != "" {
+		// What was read of the earlier turn to build that history goes too.
+		from := [2]string{session, ti.from}
+		delete(r.hists, from)
+		delete(r.turns, from)
+	}
+	delete(r.turns, k)
+	delete(r.mains, k)
+	delete(r.fits, k)
+	delete(r.carried, k)
+	delete(r.placed, k)
+}
+
 // evictClosed drops the identities, and the notes placed, of turns whose
 // child has exited. An open
 // turn's identity is never dropped: the memo then grows past memoMax, bounded

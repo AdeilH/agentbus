@@ -125,6 +125,15 @@ type Store struct {
 	// record: a test's hook, to hold one fold while another list reads.
 	foldStarts func(lo, hi int64)
 
+	// sweepMu runs one piece sweep at a time, and sweepSeen, under mu, is
+	// the running sweep's journal: the pieces a write named since it began
+	// (prune.go, SweepPieces). Nil while no sweep runs.
+	sweepMu   sync.Mutex
+	sweepSeen map[string]bool
+	// sweepRead, when set, is told when a sweep has read what the calls
+	// name, before it deletes anything: a test's hook, to keep a call then.
+	sweepRead func()
+
 	// idx is the search index's feeder, once started (searchindex.go).
 	idx *indexer
 	// idxStopped: Close has stopped the feeder; none starts after.

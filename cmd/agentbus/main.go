@@ -504,6 +504,11 @@ func (l *lazyNotes) GaveNotes(session, turn string, notes []event.Added) {
 }
 
 type service struct {
+	// hist is a runner's reader of its sessions' history, and replays the
+	// own replays that read through it (runner/history.go). Nil hist off a
+	// runner.
+	hist     *runner.History
+	replays  []*replay.Replayer
 	addr     string // the address listened on
 	shown    string // -listen with its port filled in: Go reports 0.0.0.0 as [::]
 	loopback bool   // addr is 127.0.0.1 or [::1]
@@ -696,7 +701,14 @@ func start(c config) (*service, error) {
 	// has no machine of its own. Since 0.6.10 no gateway writes a
 	// turn.started, so the sink's turn.started branch (a gateway or hook
 	// session's direct workspace) is reached by no event this service makes.
-	sink := cost.Sink{Table: cost.Default(), Next: engine.TurnSinkMachine(st, st, func() string {
+	// A runner's store keeps no session's history past control's
+	// confirming it (runner/history.go), so its sink reads none: a turn's
+	// harness and folder come with its job.
+	sinkStore := st
+	if c.mode == modeRunner {
+		sinkStore = nil
+	}
+	sink := cost.Sink{Table: cost.Default(), Next: engine.TurnSinkMachine(sinkStore, st, func() string {
 		if fr != nil {
 			return fr.Machine()
 		}
@@ -914,7 +926,7 @@ func start(c config) (*service, error) {
 		}
 		js, err := jobs.New(jobs.Config{Queue: q, TurnKeys: turnKeys, EnrollToken: enrollToken, Version: build(debug.ReadBuildInfo()).Version,
 			Heartbeat: c.heartbeat, ProbeEvery: c.probeEvery, Agents: saved, Settings: cfgStore,
-			Blobs: bs, Sweeper: blobSweep, Record: st, Relay: relay, Credentials: creds})
+			Blobs: bs, Sweeper: blobSweep, Record: st, History: st, Relay: relay, Credentials: creds})
 		if err != nil {
 			closeQ()
 			st.Close()
@@ -982,10 +994,20 @@ func start(c config) (*service, error) {
 	// each vendor's gateway puts the earlier turn's history in front of their
 	// requests.
 	var claudeReplay, codexReplay, chatReplay *replay.Replayer
+	// A runner reads a session's earlier turns from control's record, and
+	// only the turn running now from its own store (runner/history.go):
+	// own replay and the engine read through hist.
+	var replaySrc replay.Source = st
+	var engineHistory engine.History = st
+	var hist *runner.History
+	if c.mode == modeRunner {
+		hist = runner.NewHistory(st)
+		replaySrc, engineHistory = hist, hist
+	}
 	var notes *lazyNotes
 	var replayBase func(string, string) (engine.ReplayPlan, error)
 	if !c.noReplay {
-		claudeReplay, codexReplay, chatReplay = replay.New(st), replay.NewCodex(st), replay.NewChatCompletions(st)
+		claudeReplay, codexReplay, chatReplay = replay.New(replaySrc), replay.NewCodex(replaySrc), replay.NewChatCompletions(replaySrc)
 		// The history budget is the person's setting on control (the policy's
 		// context.history_budget). A run's turn records the one it starts
 		// under on its turn.started, and own replay keeps to that record;
@@ -1075,7 +1097,7 @@ func start(c config) (*service, error) {
 			workdir, _ := copyDirs(c.home)
 			return []string{workdir}, c.home
 		}
-		eng, err = engine.New(engine.Config{Store: st, BaseURL: baseURL, ReplayBase: replayBase, AgentName: agentName, Homes: homes, HomesMade: filepath.Join(c.home, homesMadeDir), Personal: c.builtin != nil,
+		eng, err = engine.New(engine.Config{Store: st, History: engineHistory, BaseURL: baseURL, ReplayBase: replayBase, AgentName: agentName, Homes: homes, HomesMade: filepath.Join(c.home, homesMadeDir), Personal: c.builtin != nil,
 			Wall: copyWall(c.lookPath), WallEnv: wall.Environ, WallPath: wall.MachinePath(), WallFolders: wallFolders, WallRefused: wallRefused, WallFiles: filepath.Join(c.home, wallFilesDir),
 			KeychainHas: engine.KeychainHas, Settings: cfgStore, Protect: protect, Wire: runWire(c.getenv, c.environ, c.lookPath, versions.read), RunGrace: c.runGrace, Logf: svcLog.Printf,
 			RunLog: func(session string, data []byte) {
@@ -1298,7 +1320,7 @@ func start(c config) (*service, error) {
 		orChat.SetRewriter(chatReplay)
 	}
 	host, _, _ := net.SplitHostPort(c.listen)
-	s := &service{addr: addr, shown: net.JoinHostPort(host, port), loopback: loopback, gws: append(gws, relayGws...), api: a, eng: eng, store: st, blobs: bs, blobSwp: blobSweep, jobsSrv: runnerJobs,
+	s := &service{hist: hist, replays: []*replay.Replayer{claudeReplay, codexReplay, chatReplay}, addr: addr, shown: net.JoinHostPort(host, port), loopback: loopback, gws: append(gws, relayGws...), api: a, eng: eng, store: st, blobs: bs, blobSwp: blobSweep, jobsSrv: runnerJobs,
 		queue: q, saved: saved, remote: remote, settings: cfgStore, sdb: sdb, folders: fr, log: svcLog, holdDecider: holdDecider, notes: notes, gate: gate, versions: versions, guardedGws: guardedGws, done: make(chan error, 1),
 		newKey: newKey}
 	sdbHanded = true
@@ -1604,6 +1626,14 @@ func (s *service) startRunner(c config, self, enrollToken string, svcLog *logfil
 	// and scopes each raised approval id to the attempt that raised it.
 	if s.holdDecider != nil {
 		s.holdDecider.set(rn.Decider())
+	}
+	if s.hist != nil {
+		s.hist.Use(rn)
+		for _, rp := range s.replays {
+			if rp != nil {
+				s.hist.OnDone(rp.Forget)
+			}
+		}
 	}
 	if s.gate != nil {
 		s.gate.set(rn)

@@ -194,6 +194,13 @@ func (s *Store) KeepCall(c body.Call) error {
 			return fmt.Errorf("store: write a piece: %w", err)
 		}
 	}
+	// A sweep running now keeps every piece this call names.
+	for _, r := range refs {
+		s.noteNamed(r.Hash)
+	}
+	for _, p := range tops {
+		s.noteNamed(p.Hash())
+	}
 	if _, err := tx.Exec(`INSERT INTO calls(exchange, session, vendor, time, size, top, pieces, top_pieces)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(exchange) DO NOTHING`,
 		c.Exchange, c.Session, c.Vendor, now, c.Size, string(skeleton), string(list), encodeTopPieces(tops)); err != nil {
@@ -231,6 +238,7 @@ func (s *Store) KeepReply(r body.Reply) error {
 		ON CONFLICT(hash) DO NOTHING`, h, []byte(r.Message), len(r.Message), now); err != nil {
 		return fmt.Errorf("store: write a piece: %w", err)
 	}
+	s.noteNamed(h)
 	if _, err := tx.Exec(`INSERT INTO replies(exchange, hash, status, stop, time) VALUES(?, ?, ?, ?, ?)
 		ON CONFLICT(exchange) DO NOTHING`, r.Exchange, h, r.Status, r.Stop, now); err != nil {
 		return fmt.Errorf("store: write a reply: %w", err)
@@ -275,6 +283,9 @@ func (s *Store) KeepPiece(hash string, b []byte) (kept bool, err error) {
 		ON CONFLICT(hash) DO NOTHING`, kh, hidden, len(hidden), time.Now().UnixNano(), kh); err != nil {
 		return false, fmt.Errorf("store: write a piece: %w", err)
 	}
+	// A piece kept before the call that names it: a sweep running now
+	// keeps it (control's; a runner keeps its calls whole, KeepCall).
+	s.noteNamed(kh)
 	if kh != hash {
 		if _, err := tx.Exec(`INSERT INTO piece_aliases(sent, kept) VALUES(?, ?) ON CONFLICT(sent) DO NOTHING`, hash, kh); err != nil {
 			return false, fmt.Errorf("store: write a piece: %w", err)

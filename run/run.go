@@ -145,6 +145,9 @@ type ReplayPlan struct {
 // Config is what the engine needs.
 type Config struct {
 	Store *store.Store
+	// History is where a turn's start reads the session's earlier turns. Nil
+	// reads Store.
+	History History
 	// BaseURL is the address a turn's agent reaches the service on, such as
 	// http://127.0.0.1:8787. The agent runs on this machine, so it is a
 	// loopback address whenever the service listens on one.
@@ -260,6 +263,9 @@ type Engine struct {
 // New returns the engine. It closes every turn's hold that the service's
 // previous process left open: that process can no longer report their exit.
 func New(cfg Config) (*Engine, error) {
+	if cfg.History == nil && cfg.Store != nil {
+		cfg.History = cfg.Store
+	}
 	if cfg.Store == nil {
 		return nil, errors.New("run: no store")
 	}
@@ -322,6 +328,27 @@ func (e *Engine) unusable(agent, reason string, err error) *Refusal {
 }
 
 var storeFailed = refuse(http.StatusInternalServerError, "the store could not be read or written")
+
+// readFailed is the refusal of a turn whose session's history could not be
+// read: the History's own, when it says why in its words (a runner's read of
+// control's record), else storeFailed.
+func readFailed(err error) *Refusal {
+	if r, ok := errors.AsType[*Refusal](err); ok {
+		return r
+	}
+	return storeFailed
+}
+
+// History is where a turn's start reads the session's earlier turns: how the
+// turn continues them (Continuation, UsedReplay) and their text
+// (Transcript). The store is one; a runner's is control's record, read
+// through the runner (runner.History), since its own store removes what
+// control holds.
+type History interface {
+	Continuation(session string) (store.Continuation, error)
+	UsedReplay(session string) (bool, error)
+	Transcript(session string) ([]store.TranscriptTurn, error)
+}
 
 // Request is one turn to start.
 type Request struct {
@@ -563,7 +590,7 @@ func (e *Engine) Start(req Request) (*Turn, error) {
 		var err error
 		if context, err = e.transcript(id, len(req.Prompt), transcriptRanHead); err != nil {
 			e.runs.release(nil, id)
-			return nil, storeFailed
+			return nil, readFailed(err)
 		}
 		if context != "" {
 			continuity = ByTranscript
@@ -582,9 +609,9 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	if !SessionShape.MatchString(session) {
 		return nil, refuse(http.StatusBadRequest, "session must match "+SessionShape.String())
 	}
-	c, err := e.cfg.Store.Continuation(session)
+	c, err := e.cfg.History.Continuation(session)
 	if err != nil {
-		return nil, storeFailed
+		return nil, readFailed(err)
 	}
 	if !c.Known {
 		return nil, refuse(http.StatusNotFound, "no such session")
@@ -599,8 +626,8 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		e.runs.release(nil, session)
 		return nil, r
 	}
-	if c, err = e.cfg.Store.Continuation(session); err != nil {
-		return fail(storeFailed)
+	if c, err = e.cfg.History.Continuation(session); err != nil {
+		return fail(readFailed(err))
 	}
 	if c.Open {
 		return fail(refuse(http.StatusConflict, TurnRunning))
@@ -652,13 +679,13 @@ func (e *Engine) next(req Request) (*Turn, error) {
 		return fail(refuse(http.StatusConflict, notMade))
 	} else if agent != c.Harness || (continuity == ByReplay && !(replayLayout(agent, access) && replayLayout(c.Harness, c.Access))) {
 		if continuity, context, err = e.asText(session, len(req.Prompt), transcriptHead); err != nil {
-			return fail(storeFailed)
+			return fail(readFailed(err))
 		}
 	}
 	if continuity == ByReplay {
 		plan, err := e.cfg.ReplayBase(c.Harness, session)
 		if err != nil {
-			return fail(storeFailed)
+			return fail(readFailed(err))
 		}
 		if plan.Turn != "" {
 			from = plan.Turn
@@ -680,9 +707,9 @@ func (e *Engine) next(req Request) (*Turn, error) {
 			// It gets the earlier turns as text instead when that turn's
 			// history can never be rebuilt.
 			lost = plan.Unusable
-			used, err := e.cfg.Store.UsedReplay(session)
+			used, err := e.cfg.History.UsedReplay(session)
 			if err != nil {
-				return fail(storeFailed)
+				return fail(readFailed(err))
 			}
 			switch {
 			case !used && c.ResumeID != "":
@@ -692,7 +719,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 				// cannot help: the turn gets the earlier turns as text, as on
 				// a switch of agent, and the session goes on.
 				if continuity, context, err = e.asText(session, len(req.Prompt), transcriptLostHead); err != nil {
-					return fail(storeFailed)
+					return fail(readFailed(err))
 				}
 			default:
 				return fail(refuse(http.StatusConflict, "this session cannot be continued from here: "+plan.Refused))
@@ -714,7 +741,7 @@ func (e *Engine) next(req Request) (*Turn, error) {
 			head = transcriptRanHead
 		}
 		if continuity, context, err = e.asText(session, len(req.Prompt), head); err != nil {
-			return fail(storeFailed)
+			return fail(readFailed(err))
 		}
 	}
 	// A turn on its tool's own login runs in the real home (Request.OwnLogin),
@@ -733,13 +760,13 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	if continuity == ByResume && c.ResumeID != "" && (nowSessionHome || c.ResumeSessionHome) {
 		if nowSessionHome != c.ResumeSessionHome {
 			if continuity, context, err = e.asText(session, len(req.Prompt), transcriptRanHead); err != nil {
-				return fail(storeFailed)
+				return fail(readFailed(err))
 			}
 		}
 	} else if continuity == ByResume && c.ResumeID != "" && e.cfg.Homes != "" {
 		if _, clean := e.ownHome(session); resumeElsewhere(clean, e.cfg.Personal, req.OwnLogin, c.ResumeOwnLogin) {
 			if continuity, context, err = e.asText(session, len(req.Prompt), transcriptRanHead); err != nil {
-				return fail(storeFailed)
+				return fail(readFailed(err))
 			}
 		}
 	}
@@ -754,13 +781,13 @@ func (e *Engine) next(req Request) (*Turn, error) {
 	if continuity == ByResume {
 		used := false
 		if c.ResumeID != "" {
-			if used, err = e.cfg.Store.UsedReplay(session); err != nil {
-				return fail(storeFailed)
+			if used, err = e.cfg.History.UsedReplay(session); err != nil {
+				return fail(readFailed(err))
 			}
 		}
 		if c.ResumeID == "" || used {
 			if continuity, context, err = e.asText(session, len(req.Prompt), transcriptRanHead); err != nil {
-				return fail(storeFailed)
+				return fail(readFailed(err))
 			}
 		}
 	}
@@ -2157,6 +2184,8 @@ func TurnSink(st *store.Store, next event.Sink) event.Sink { return turnSink{st:
 // service's own machine, as on every workspace.created. On a runner or up the
 // gateway's folders are local, so its own machine is the right one for a direct
 // workspace, and a multi-runner apply of it routes to the runner that holds it.
+// A nil st reads nothing: a runner's store keeps no session's history past
+// control's confirming it, and its turns come with their jobs.
 func TurnSinkMachine(st *store.Store, next event.Sink, machine func() string) event.Sink {
 	return turnSink{st: st, next: next, machine: machine}
 }
@@ -2169,7 +2198,7 @@ type turnSink struct {
 
 // Emit implements event.Sink.
 func (s turnSink) Emit(ev event.Event) {
-	if ev.Kind == event.TurnStarted && ev.Session != "" {
+	if ev.Kind == event.TurnStarted && ev.Session != "" && s.st != nil {
 		// A failed read leaves them empty: the sink cannot return an error,
 		// and the turn itself must still be stored.
 		ev.Harness, ev.Folder, _ = s.st.RunOf(ev.Session)
