@@ -229,8 +229,12 @@ type Recorder interface {
 	PieceBytes(hash string) ([]byte, bool, error)
 	// KeepPiece keeps a joined piece when its bytes, as sent, hash to hash:
 	// with control's credentials hidden, under their own hash, and hash
-	// reads them (PieceBytes).
+	// reads them (PieceBytes). It waits apart until a body uses it.
 	KeepPiece(hash string, b []byte) (bool, error)
+	// ForgetSent lets go of the joined pieces a kept body used, by the
+	// hashes they were sent under: the body's content is kept with it, and
+	// its manifest is a transport copy, never kept.
+	ForgetSent(hashes []string) error
 	Finder
 }
 
@@ -483,10 +487,22 @@ func validHash(h string) bool {
 // named in the answer's missing. A body is kept only for a call the record
 // names as the turn's (InTurn) and no other turn's (ExchangeElsewhere), so a
 // runner keeps nothing under another turn's call.
+//
+// Once the batch's bodies are kept, the joined pieces they used are let go
+// (ForgetSent): the call and reply rows hold their content, and the
+// manifests and whole tops are transport copies, read here once. They go
+// after the last body, not after each, so two bodies of one batch that
+// share a piece both find it.
 func (s *Server) keepBodies(attempt string, b RecordBatch, session, turn string) (ack RecordAck, err error) {
 	if err := s.joinParts(attempt, b.Parts, &ack); err != nil {
 		return ack, err
 	}
+	var used []string
+	defer func() {
+		if err == nil {
+			err = s.cfg.Record.ForgetSent(used)
+		}
+	}()
 	ours := func(exchange string) (bool, error) {
 		if session == "" {
 			return false, nil
@@ -578,6 +594,7 @@ func (s *Server) keepBodies(attempt string, b RecordBatch, session, turn string)
 				Request: body.Request{Top: top, Pieces: pieces}}); err != nil {
 				return ack, err
 			}
+			used = append(append(used, bd.Hash), hs...)
 		case BodyReply:
 			var rm ReplyManifest
 			if json.Unmarshal(m[0], &rm) != nil || !validHash(rm.Message) {
@@ -594,6 +611,7 @@ func (s *Server) keepBodies(attempt string, b RecordBatch, session, turn string)
 			if err := s.cfg.Record.KeepReply(body.Reply{Exchange: bd.Exchange, Status: rm.Status, Stop: rm.Stop, Time: rm.Time, Message: got[0]}); err != nil {
 				return ack, err
 			}
+			used = append(used, bd.Hash, rm.Message)
 		}
 	}
 	return ack, nil

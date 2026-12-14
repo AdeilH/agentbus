@@ -107,6 +107,7 @@ type Store struct {
 	r     *sql.DB  // readers
 	id    string
 	owner string // the record's one owner (Owner)
+	path  string // the store's file, for its size (size.go)
 
 	mu   sync.Mutex // serialises writes, guards last, subs and closed
 	last int64
@@ -135,6 +136,9 @@ type Store struct {
 	// reads from the index: a test's hook, to see the reads stay in the
 	// session's span.
 	indexMatchRead func()
+	// freeDisk, when set, answers the free space beside the record in
+	// place of the disk's own: a test's hook (size.go).
+	freeDisk func(folder string) (int64, error)
 
 	// OnError, if set, hears about an event Emit could not write. Emit has no
 	// way to return the error. Set it before the first Emit.
@@ -176,6 +180,12 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	s.lock = lock
+	// Absolute, so a later change of the working folder reads the same file.
+	if abs, err := filepath.Abs(path); err == nil {
+		s.path = abs
+	} else {
+		s.path = path
+	}
 	return s, nil
 }
 

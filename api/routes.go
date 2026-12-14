@@ -793,7 +793,9 @@ var routes = slices.Concat([]route{
 			"capacity is each machine's turns at once: how many delegated turns it runs at once, set on its row (PUT /api/v0/runners/{id}/turns-at-once) or, when nobody set it, the default its runner reports (half its CPUs, 2 to 8). " +
 			"delegated says how delegated turns stand: how many are busy and how many wait for a place, in all and on each runner. " +
 			"Turns the person sends are not counted and start at once; only a turn running in their workspace, or their session's own earlier turn, holds one back. " +
-			"A runner that stopped stays listed, offline, until removed. A connector of a build before 0.5 is listed only while no runner reports its machine. No token is in the answer. No body is read.",
+			"A runner that stopped stays listed, offline, until removed. A connector of a build before 0.5 is listed only while no runner reports its machine. " +
+			"record is control's record, which control reports: the disk its file takes, the bytes in use and free inside it, how many bytes it adds a day (measured from a sample control keeps once a day), the free space on its disk, and, under 8 GB free, low_disk with a warning naming the free space and the data folder. AgentBus deletes nothing to make room. " +
+			"No token is in the answer. No body is read.",
 		replies: []reply{ok(200, RunnerList{}, "The runners."), badRequest, storeFailed},
 		serve:   plain((*API).listRunners)},
 	{method: "POST", path: "/api/v0/runners/pending/{id}/approve", op: "approveMachine", action: run.ActAdmin,
