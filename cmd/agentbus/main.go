@@ -556,6 +556,10 @@ type service struct {
 	retire        chan struct{}
 	stopSweep     func()
 	sweepDone     chan struct{}
+
+	// stopWallSay stops up's reading of its machine's wall report
+	// (wallsay.go); nil when none runs.
+	stopWallSay func()
 }
 
 // start opens the store, makes the token if needed, and serves.
@@ -2434,6 +2438,9 @@ func (s *service) shutdown() {
 	// process (a test) stops first, while the API still serves it.
 	if s.stopSupervise != nil {
 		s.stopSupervise()
+	}
+	if s.stopWallSay != nil {
+		s.stopWallSay()
 	}
 	if s.inRunner != nil {
 		s.inRunner.stop()
