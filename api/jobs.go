@@ -117,9 +117,9 @@ var runnerRoutes = []route{
 	{method: "POST", path: "/api/v0/runner/ended", op: "runnerEnded",
 		tag:     "Runners",
 		summary: "Ask which turns ended",
-		doc: "The process sweep. A runner tags every turn and command it starts with AGENTBUS_TURN (the turn's id, or the command's c_ id) and AGENTBUS_WORKSPACE in its environment. " +
-			"At start and then every minute, it reads the tags of its machine's running processes and asks here about those turns. " +
-			"The reply names each one this runner ran and holds no live attempt of: every attempt it made of the job has ended. The runner then stops every process that still carries that turn's tag, SIGTERM and then SIGKILL after its grace. " +
+		doc: "The process sweep. A runner tags every turn and command it starts with AGENTBUS_TURN (the turn's id, or the command's c_ id) and AGENTBUS_WORKSPACE in its environment. A runner that itself runs inside a turn (a scratch agentbus up) also sets AGENTBUS_WITHIN: that outer turn, after any it was within. " +
+			"At start and then every minute, it reads the tags of its machine's running processes and asks here about those turns, the turns in AGENTBUS_WITHIN too. " +
+			"The reply names each one this runner ran and holds no live attempt of: every attempt it made of the job has ended. The runner then stops every process that still carries that turn's tag, in AGENTBUS_TURN or AGENTBUS_WITHIN, SIGTERM and then SIGKILL after its grace. " +
 			"A turn this runner never ran, or one no job names, is never in the reply, so a runner stops only its own. This covers a runner restart and a runner that stopped answering: what its turns left running ends once the record says so.",
 		body:    jobs.EndedAsk{Turns: []string{"t_0123456789abcdef"}},
 		replies: []reply{ok(200, jobs.EndedReply{}, "The turns that ended on this runner."), badRequest, noAttempt, storeFailed},

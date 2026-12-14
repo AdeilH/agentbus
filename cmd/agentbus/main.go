@@ -218,6 +218,17 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		}
 		c.retryFirst = time.Duration(n) * time.Millisecond
 	}
+	// Env only, like the retry waits: a cross-process test ends a run that
+	// lingers past its harness's end of its turn without waiting out the
+	// default grace (run.DoneGrace).
+	if ms := getenv("AGENTBUS_TEST_DONE_GRACE_MS"); ms != "" {
+		n, err := strconv.Atoi(ms)
+		if err != nil || n <= 0 {
+			own.Printf("AGENTBUS_TEST_DONE_GRACE_MS must be a positive number of milliseconds")
+			return 1
+		}
+		c.doneGrace = time.Duration(n) * time.Millisecond
+	}
 	// Env only, like the retry waits: a cross-process test moves the queue's
 	// clock on, as if up had been away that long, instead of waiting.
 	if ms := getenv("AGENTBUS_TEST_CLOCK_SKEW_MS"); ms != "" {
@@ -369,6 +380,10 @@ type config struct {
 	environ  func() []string
 	lookPath func(string) (string, error)
 	runGrace time.Duration
+	// doneGrace, test only (AGENTBUS_TEST_DONE_GRACE_MS): how long a run
+	// waits for its child to exit after its harness wrote the end of its
+	// turn. Zero is run.DoneGrace.
+	doneGrace time.Duration
 	// logMax is where logs/service.log rotates, in bytes. Zero means 10 MiB.
 	logMax int64
 	// noOpen: agentbus up without -open (the default), which prints the sign-in link and
@@ -1099,7 +1114,7 @@ func start(c config) (*service, error) {
 		}
 		eng, err = engine.New(engine.Config{Store: st, History: engineHistory, BaseURL: baseURL, ReplayBase: replayBase, AgentName: agentName, Homes: homes, HomesMade: filepath.Join(c.home, homesMadeDir), Personal: c.builtin != nil,
 			Wall: copyWall(c.lookPath), WallEnv: wall.Environ, WallPath: wall.MachinePath(), WallFolders: wallFolders, WallRefused: wallRefused, WallFiles: filepath.Join(c.home, wallFilesDir),
-			KeychainHas: engine.KeychainHas, Settings: cfgStore, Protect: protect, Wire: runWire(c.getenv, c.environ, c.lookPath, versions.read), RunGrace: c.runGrace, Logf: svcLog.Printf,
+			KeychainHas: engine.KeychainHas, Settings: cfgStore, Protect: protect, Wire: runWire(c.getenv, c.environ, c.lookPath, versions.read), RunGrace: c.runGrace, DoneGrace: c.doneGrace, Logf: svcLog.Printf,
 			RunLog: func(session string, data []byte) {
 				// The session id is the service's own hex, so it is a plain
 				// file name.

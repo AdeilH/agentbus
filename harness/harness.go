@@ -224,6 +224,13 @@ type Info struct {
 	// is that text (ErrorEnd.Read), before any line of its stderr. Nil: it
 	// writes none, and the error comes from its stderr alone.
 	ErrorEnd *ErrorEnd
+	// DoneEnd is the line of its stdout that says the harness ended its
+	// turn, well or not (DoneEnd.Read). A run whose child has not exited
+	// a short grace after it is ended as its harness ended it (run.DoneGrace),
+	// so a child that waits on a process of its own past its turn's end does
+	// not hold the turn open. Nil: it writes none, and only the child's exit
+	// ends the run.
+	DoneEnd DoneEnd
 	// Failures are the failures of this harness whose cause is known and
 	// that its own error line does not explain (Plain).
 	Failures []Failure
@@ -298,6 +305,38 @@ func (e ErrorEnd) Read(line []byte) (text string, ok bool) {
 		return "", false
 	}
 	return text, true
+}
+
+// DoneEnd is how one harness's stdout says its turn is over: a JSON object on
+// one line whose fields hold the values one of its shapes gives (a string or
+// a bool), each field named by its path, as ErrorEnd's When is.
+type DoneEnd []map[string]any
+
+// Read says whether line is one of d's lines.
+func (d DoneEnd) Read(line []byte) bool {
+	if len(d) == 0 {
+		return false
+	}
+	var v map[string]any
+	if json.Unmarshal(line, &v) != nil {
+		return false
+	}
+	for _, shape := range d {
+		if len(shape) == 0 {
+			continue
+		}
+		match := true
+		for path, want := range shape {
+			if got, found := fieldAt(v, path); !found || got != want {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // fieldAt is the value at path in v, its keys joined with dots.

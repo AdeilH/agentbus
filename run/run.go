@@ -34,6 +34,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -170,6 +171,9 @@ type Config struct {
 	// RunGrace is how long a stop waits after SIGTERM before SIGKILL. Zero
 	// means 5 seconds.
 	RunGrace time.Duration
+	// DoneGrace is how long a run waits for its child to exit after its
+	// harness wrote the end of its turn. Zero means DoneGrace.
+	DoneGrace time.Duration
 	// OutputGrace is how long a run waits for its child's output after the
 	// child exits. Zero means OutputGrace.
 	OutputGrace time.Duration
@@ -274,6 +278,9 @@ func New(cfg Config) (*Engine, error) {
 	}
 	if cfg.RunGrace == 0 {
 		cfg.RunGrace = 5 * time.Second
+	}
+	if cfg.DoneGrace == 0 {
+		cfg.DoneGrace = DoneGrace
 	}
 	if cfg.OutputGrace == 0 {
 		cfg.OutputGrace = OutputGrace
@@ -1346,8 +1353,10 @@ func (e *Engine) start(t turn) (*Turn, error) {
 	// The turn's tag: every process it starts carries its turn and workspace,
 	// even one that leaves its tree, so its end stops them all (proctag). Set
 	// after the runner's own AGENTBUS_ variables were dropped (turnEnv), so a
-	// turn carries its own and never its runner's.
-	cmd.Env = setEnv(cmd.Env, proctag.Env(t.id, t.workspace))
+	// turn carries its own and never its runner's. A runner that itself runs
+	// inside a turn (a scratch up a builder started) passes that turn on as
+	// Within, so the outer turn's end stops this one's processes too.
+	cmd.Env = setEnv(cmd.Env, append(proctag.Env(t.id, t.workspace), proctag.Nested(os.Environ())...))
 	all := append(append([]string{}, l.Args...), args...)
 	// Fold any repeated --settings into one (Claude Code in Copy mode: the
 	// gateway env block from the wire and the sandbox-off block from Args).
@@ -1519,6 +1528,10 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		closeHoldWhy(msg)
 		return nil, refuse(code, msg)
 	}
+	// The harness's own end of its turn on its stdout starts the done grace:
+	// a child still running DoneGrace after it is ended as its harness ended
+	// it (lingered).
+	ids.done = func() { go e.endLingering(lt) }
 	wrote := &byteCount{}
 	copied := pipes.copy(io.MultiWriter(ids, out, wrote), io.MultiWriter(out, errs, wrote))
 	started = true
@@ -1535,7 +1548,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		e.turnRules.clear(t.session, t.id)
 		// From here a stop is refused: the child has exited. stopped says a
 		// stop came before that.
-		stopped, killAt := lt.exit()
+		stopped, lingered, killAt := lt.exit()
 		code := ExitCode(cmd.ProcessState, err)
 		ended := e.cfg.Now()
 		tree := lt.tree
@@ -1568,6 +1581,18 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		// record says it, not only the runner's log.
 		var tail, why string
 		state := store.RunFailed
+		// A child the done grace ended (lingered) ended its turn itself: its
+		// harness wrote the line that says so. It ended as that line says, not
+		// by the signal that ended its process: well, or with an error even
+		// when the signal's handler exited 0.
+		if lingered && !stopped {
+			switch {
+			case ids.Failed() == "":
+				code = 0
+			case code == 0:
+				code = 1
+			}
+		}
 		switch {
 		case stopped:
 			state = store.RunStopped
@@ -1607,7 +1632,7 @@ func (e *Engine) start(t turn) (*Turn, error) {
 		}
 		if _, _, err := e.cfg.Store.Append(event.Event{ID: newEventID(), Kind: event.RunEnded,
 			Time: ended.UTC(), Session: t.session, Turn: t.id, Hold: holdID, ExitCode: &code, ResumeID: ids.ID(),
-			Unsettled: unsettled, Stopped: stopped, ErrorTail: tail, State: state, Error: why,
+			Unsettled: unsettled, Stopped: stopped, Lingered: lingered && !stopped, ErrorTail: tail, State: state, Error: why,
 			Output: output, OutputBytes: outputBytes}); err != nil {
 			// The session reads open until the next start.
 			e.cfg.Logf("run.unclosed session=%s turn=%s hold=%s reason=store", t.session, t.id, holdID)
@@ -1973,6 +1998,37 @@ func askedLine(asked *event.Origin, tools, apart bool) string {
 // agentbus MCP tools over MCP (api/mcp.go), for [agent_api] tools.
 const ToolPath = "/api/v0/mcp"
 
+// DoneGrace is how long a run waits for its child to exit after its harness
+// wrote the line that ends its turn (harness.Info.DoneEnd), unless
+// Config.DoneGrace says otherwise. Then what still runs of the turn is ended
+// as a stop ends it, and the run ends as its harness ended it.
+const DoneGrace = 10 * time.Second
+
+// endLingering ends lt's child when it has not exited DoneGrace after its
+// harness wrote the end of its turn: SIGTERM to its tree, SIGKILL to what still
+// runs after RunGrace. The child's exit then closes the run as for any end,
+// its tree and its tag swept (start). A stop that came first, or the child's
+// own exit, leaves it alone. It is the one timer over a turn's end: Claude Code
+// once waited on its own background make gate for 36 minutes after its turn's
+// result, and held the workspace's lane all that time (2026-12-12).
+func (e *Engine) endLingering(lt *liveTurn) {
+	select {
+	case <-lt.done:
+		return
+	case <-time.After(e.cfg.DoneGrace):
+	}
+	if !lt.linger() {
+		return
+	}
+	e.cfg.Logf("run.lingered session=%s turn=%s grace=%s", lt.session, lt.turn, e.cfg.DoneGrace)
+	lt.tree.signal(syscall.SIGTERM)
+	select {
+	case <-lt.done:
+	case <-time.After(e.cfg.RunGrace):
+		lt.tree.signal(syscall.SIGKILL)
+	}
+}
+
 // OutputGrace is how long a run waits for its child's output after the child
 // exits, for a process the child left behind that keeps it open, unless
 // Config.OutputGrace says otherwise.
@@ -2079,6 +2135,10 @@ type idScanner struct {
 	over    bool // the current line passed MaxStdoutLine
 	id      string
 	failed  string
+	// done hears, once, that the harness wrote the line that ends its turn
+	// (harness.Info.DoneEnd). Nil: nobody listens.
+	done     func()
+	doneOnce sync.Once
 }
 
 func (s *idScanner) Write(p []byte) (int, error) {
@@ -2112,6 +2172,9 @@ func (s *idScanner) endLine() {
 			if why, ok := end.Read(s.line); ok {
 				s.failed = why
 			}
+		}
+		if s.done != nil && s.harness.Info().DoneEnd.Read(s.line) {
+			s.doneOnce.Do(s.done)
 		}
 	}
 	s.line, s.over = s.line[:0], false
