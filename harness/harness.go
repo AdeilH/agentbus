@@ -172,6 +172,13 @@ type Info struct {
 	// cannot keep (Kept false) is said on each of its turns' turn.started
 	// (Unkept). No setting changes it. GET /api/v0/harnesses lists it.
 	AlwaysOff []Off
+	// ToolRules are the tool rules (tool:<name>) the harness's own tools
+	// follow, as data: the one place that says which such rule a harness
+	// can apply, and how. A tool rule that no harness lists here and that
+	// names no AgentBus tool is refused when it is saved (control's rule
+	// check), and one stored before is listed as not applying. A harness
+	// with none follows no tool rule of its own.
+	ToolRules []ToolRule
 	// ToolsHidden are the harness's own tools a turn with the tool server
 	// does not get, because AgentBus tools replace them (ToolsHiddenWhy).
 	// The harness's Args denies them; control names them in the turn's
@@ -223,6 +230,24 @@ type Info struct {
 	// Plan is how its vendor says plan usage, and how its status command
 	// names the account (plan.go). Nil: no plan usage is read.
 	Plan *Plan
+}
+
+// ToolRule is one tool rule a harness applies to its own tools
+// (Info.ToolRules).
+type ToolRule struct {
+	// Name is the rule's name after tool:, such as edit.
+	Name string
+	// Own are the harness's own tools the rule turns on or off, by the
+	// names the harness shows in its turns, such as Claude Code's Edit. A
+	// rule written with one of them (tool:Edit) never matches; the save
+	// check names Name in its place. Empty when the rule maps to a mode of
+	// the harness, not to tools (codex's sandbox).
+	Own []string
+	// Hold says the harness can hold one such call for a person, so an ask
+	// rule asks. False: the harness can only turn the tools on or off, and
+	// an ask would turn them off, as forbid does, so an ask rule on Name is
+	// refused when saved.
+	Hold bool
 }
 
 // Off is one thing of a harness's own that AgentBus turns off on every turn
