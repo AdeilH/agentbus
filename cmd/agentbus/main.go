@@ -522,6 +522,13 @@ func (l *lazyNotes) ReturnNotes(session, turn string, notes []event.Added) {
 	}
 }
 
+func (l *lazyNotes) Refused(session, turn string) bool {
+	l.mu.RLock()
+	n := l.n
+	l.mu.RUnlock()
+	return n != nil && n.Refused(session, turn)
+}
+
 func (l *lazyNotes) GaveNotes(session, turn string, notes []event.Added) {
 	l.mu.RLock()
 	n := l.n
@@ -1134,7 +1141,7 @@ func start(c config) (*service, error) {
 			return []string{workdir}, c.home
 		}
 		eng, err = engine.New(engine.Config{Store: st, History: engineHistory, BaseURL: baseURL, UserHome: c.userHome, ReplayBase: replayBase, AgentName: agentName, Homes: homes, HomesMade: filepath.Join(c.home, homesMadeDir), Personal: c.builtin != nil,
-			Wall: copyWall(c.lookPath), WallEnv: wall.Environ, WallPath: wall.MachinePath(), WallFolders: wallFolders, WallRefused: wallRefused, WallFiles: filepath.Join(c.home, wallFilesDir),
+			Wall: copyWall(c.lookPath), WallEnv: wall.Environ, WallPath: wall.MachinePath(), WallFolders: wallFolders, WallWritable: wallWritable, WallRefused: wallRefused, WallFiles: filepath.Join(c.home, wallFilesDir),
 			KeychainHas: engine.KeychainHas, Settings: cfgStore, Protect: protect, Wire: runWire(c.getenv, c.environ, c.lookPath, versions.read), RunGrace: c.runGrace, DoneGrace: c.doneGrace, Logf: svcLog.Printf,
 			RunLog: func(session string, data []byte) {
 				// The session id is the service's own hex, so it is a plain
@@ -1937,13 +1944,23 @@ func copyWall(look func(string) (string, error)) func(engine.Wall, []string) ([]
 		if err != nil {
 			return nil, "", err
 		}
-		args, sum, err := found.Command(w.Dir, wall.Spec{Level: w.Level, Dir: w.Folder, Keep: w.Keep, State: wallState(w.State), Home: w.Home, Own: w.Own, Data: w.Data, Read: w.Read, Hide: w.Hide, NoSockets: w.NoSockets}, argv)
+		args, sum, err := found.Command(w.Dir, wallSpec(w), argv)
 		if err != nil {
 			return nil, "", wallError(err)
 		}
 		return args, sum, nil
 	}
 }
+
+// wallSpec is the wall of a turn, as the engine describes it: the one place
+// both the wall (copyWall) and its allow-list (wallWritable) read it from.
+func wallSpec(w engine.Wall) wall.Spec {
+	return wall.Spec{Level: w.Level, Dir: w.Folder, Keep: w.Keep, State: wallState(w.State), Home: w.Home, Own: w.Own, Data: w.Data, Read: w.Read, Hide: w.Hide, NoSockets: w.NoSockets}
+}
+
+// wallWritable is what the wall of a turn lets it write (wall.Spec.Writable),
+// which the turn's hint names (engine.Config.WallWritable).
+func wallWritable(w engine.Wall) ([]string, error) { return wallSpec(w).Writable() }
 
 // wallRefused reads the writes a turn's wall refused (wall.Refusals).
 func wallRefused(dir string) []engine.WallRefusal {
