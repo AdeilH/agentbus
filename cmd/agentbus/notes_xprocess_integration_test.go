@@ -74,8 +74,11 @@ func noteXCases() []noteXCase {
 		return `,{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":"ls"}}]}` +
 			`,{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":"a.go"}]}`
 	}
+	// Every codex request of the agent's own line offers its tools (exec and
+	// the rest), the requests after a compaction too: a request with none is
+	// a side call, which never takes a note.
 	codexHead := func(p string) string {
-		return `{"model":"gpt-x","stream":true,"store":false,"prompt_cache_key":"th-` + p + `","input":[` +
+		return `{"model":"gpt-x","stream":true,"store":false,"prompt_cache_key":"th-` + p + `","tools":[{"type":"function","name":"exec","parameters":{"type":"object"}}],"input":[` +
 			`{"type":"message","role":"developer","content":[{"type":"input_text","text":"base"}],"internal_chat_message_metadata_passthrough":{"content_item_kinds":["model.base_instructions"]}},` +
 			`{"type":"message","role":"user","content":[{"type":"input_text","text":"` + p + `"}],"internal_chat_message_metadata_passthrough":{"content_item_kinds":["user.text"]}}`
 	}
@@ -109,12 +112,12 @@ func noteXCases() []noteXCase {
 			firstVar: "ABTEST_FAKE_CODEX_BODY", afterVar: "ABTEST_FAKE_CODEX_AFTER",
 			first: codexHead("@PROMPT@") + "]}", step1: codexHead("one") + codexStep("c1") + "]}",
 			step2: codexHead("one") + codexStep("c1") + codexStep("c2") + "]}",
-			compacted: `{"model":"gpt-x","stream":true,"store":false,"prompt_cache_key":"th-one","input":[` +
+			compacted: `{"model":"gpt-x","stream":true,"store":false,"prompt_cache_key":"th-one","tools":[{"type":"function","name":"exec","parameters":{"type":"object"}}],"input":[` +
 				`{"type":"message","role":"developer","content":[{"type":"input_text","text":"base"}],"internal_chat_message_metadata_passthrough":{"content_item_kinds":["model.base_instructions"]}},` +
 				`{"type":"compaction","encrypted_content":"U1VN"}` + codexStep("c3") + "]}",
 			afterSummary: 2, reply: codexStream, conversation: "input",
 			mark: `"U1VN"`,
-			again: `{"model":"gpt-x","stream":true,"store":false,"prompt_cache_key":"th-one","input":[{"type":"compaction","encrypted_content":"U1VNMg=="}` +
+			again: `{"model":"gpt-x","stream":true,"store":false,"prompt_cache_key":"th-one","tools":[{"type":"function","name":"exec","parameters":{"type":"object"}}],"input":[{"type":"compaction","encrypted_content":"U1VNMg=="}` +
 				codexStep("c4") + codexStep("c5") + "]}",
 			againSummary: 1,
 			note: func(s string) string {

@@ -310,7 +310,7 @@ func TestUpTurnShowsTheVendorsRefusal(t *testing.T) {
 	svc := runServiceVendors(t, home, nil, 0, "http://127.0.0.1:1", chat.URL, true)
 	tok := readToken(t, home)
 	ownEnv(t).Setenv("ABTEST_FAKE_OUT", filepath.Join(t.TempDir(), "report"))
-	ownEnv(t).Setenv("ABTEST_FAKE_CODEX_BODY", `{"model":"gpt-5.5","input":[]}`)
+	ownEnv(t).Setenv("ABTEST_FAKE_CODEX_BODY", `{"model":"gpt-5.5","tools":[{"type":"function","name":"exec","parameters":{"type":"object"}}],"input":[]}`)
 	ownEnv(t).Setenv("ABTEST_FAKE_EXIT", "1")
 	ownEnv(t).Setenv("ABTEST_FAKE_STDERR", "ERROR codex_api::endpoint: something else went wrong")
 	code, ag := sendAPI(t, svc, tok, "POST", "/api/v0/agents", map[string]any{"mode": "direct", "name": "Codex 5.5", "harness": "codex",

@@ -746,7 +746,7 @@ func TestXProcCodexRunTimeCmdIsHeld(t *testing.T) {
 			t.Fatalf("set the lists: %d", resp.StatusCode)
 		}
 	}
-	x.setAgentEnv(`ABTEST_FAKE_CODEX_BODY={"model":"gpt-x","input":[{"type":"message","role":"user","content":"hi"}]}`)
+	x.setAgentEnv(`ABTEST_FAKE_CODEX_BODY={"model":"gpt-x","tools":[{"type":"function","name":"exec","parameters":{"type":"object"}}],"input":[{"type":"message","role":"user","content":"hi"}]}`)
 	x.addRunner("far", folder)
 	fs := x.folders()
 	code, st := x.startTurnX(map[string]any{"agent": "codex", "folder_ref": fs[0].Ref,
