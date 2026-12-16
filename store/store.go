@@ -332,7 +332,11 @@ func (s *Store) init() error {
 	if _, err := tx.Exec(planFill); err != nil {
 		return fmt.Errorf("store: keep plan readings: %w", err)
 	}
-	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM events`).Scan(&s.last); err != nil {
+	// The next seq follows the highest the record holds, or the floor a
+	// rewrite kept when it left out the newest events (store/compact.go,
+	// seqFloorKey), so a seq is never handed out twice.
+	if err := tx.QueryRow(`SELECT MAX(COALESCE((SELECT MAX(seq) FROM events), 0),
+		COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = '` + seqFloorKey + `'), 0))`).Scan(&s.last); err != nil {
 		return fmt.Errorf("store: read last seq: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

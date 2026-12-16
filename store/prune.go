@@ -82,24 +82,83 @@ const turnEvents = `(session = ?1 AND turn = ?2) OR (session = ?1 AND turn = '' 
 
 // HoldingOf reads what the store holds of (session, turn).
 func (s *Store) HoldingOf(session, turn string) (TurnHolding, error) {
-	var h TurnHolding
+	evs, err := s.turnRows(session, turn)
+	if err != nil {
+		return TurnHolding{}, err
+	}
+	claimed, err := s.claimsOf(session, turn)
+	if err != nil {
+		return TurnHolding{}, err
+	}
+	return s.holdingFrom(evs, claimed)
+}
+
+// turnRow is what HoldingOf reads of one event RemoveTurn would remove.
+type turnRow struct {
+	seq                int64
+	id, kind, exchange string
+}
+
+// turnRows reads the events RemoveTurn would remove of (session, turn), in
+// seq order.
+func (s *Store) turnRows(session, turn string) ([]turnRow, error) {
 	rows, err := s.r.Query(`SELECT seq, COALESCE(json_extract(data, '$.id'), ''), kind, COALESCE(json_extract(data, '$.exchange'), '')
 		FROM events WHERE `+turnEvents+` ORDER BY seq`, session, turn)
 	if err != nil {
-		return h, fmt.Errorf("store: read a turn: %w", err)
+		return nil, fmt.Errorf("store: read a turn: %w", err)
 	}
-	exchanges := map[string]bool{}
+	defer rows.Close()
+	var out []turnRow
 	for rows.Next() {
-		var e HeldEvent
-		var seq int64
-		if err := rows.Scan(&seq, &e.ID, &e.Kind, &e.Exchange); err != nil {
-			rows.Close()
-			return h, fmt.Errorf("store: read a turn: %w", err)
+		var r turnRow
+		if err := rows.Scan(&r.seq, &r.id, &r.kind, &r.exchange); err != nil {
+			return nil, fmt.Errorf("store: read a turn: %w", err)
 		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: read a turn: %w", err)
+	}
+	return out, nil
+}
+
+// claimsOf reads the calls (session, turn) claimed, as RemoveTurn finds
+// them.
+func (s *Store) claimsOf(session, turn string) ([]string, error) {
+	claimed, err := s.r.Query(`SELECT exchange FROM call_turns WHERE session = ? AND turn = ?`, session, turn)
+	if err != nil {
+		return nil, fmt.Errorf("store: read a turn: %w", err)
+	}
+	defer claimed.Close()
+	var out []string
+	for claimed.Next() {
+		var x string
+		if err := claimed.Scan(&x); err != nil {
+			return nil, fmt.Errorf("store: read a turn: %w", err)
+		}
+		out = append(out, x)
+	}
+	if err := claimed.Err(); err != nil {
+		return nil, fmt.Errorf("store: read a turn: %w", err)
+	}
+	return out, nil
+}
+
+// holdingFrom is HoldingOf's answer from the turn's events, in seq order,
+// and the calls it claimed. The rewrite of a record reads every turn's
+// events and claims in one pass each and builds each holding from them
+// (CodeRabbit on the landing, 2026-12-16): a read per turn scanned the
+// turn's whole session, as turnEvents' OR keeps SQLite on the session
+// index, and call_turns has no index by turn.
+func (s *Store) holdingFrom(evs []turnRow, claimed []string) (TurnHolding, error) {
+	var h TurnHolding
+	exchanges := map[string]bool{}
+	for _, r := range evs {
+		e := HeldEvent{ID: r.id, Kind: r.kind, Exchange: r.exchange}
 		// Last counts every event RemoveTurn would remove, a
 		// session.status_changed too, which the runner never sends and no
 		// check needs.
-		h.Last = max(h.Last, seq)
+		h.Last = max(h.Last, r.seq)
 		if e.Kind == "session.status_changed" {
 			continue
 		}
@@ -112,29 +171,10 @@ func (s *Store) HoldingOf(session, turn string) (TurnHolding, error) {
 		}
 		h.Events = append(h.Events, e)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return h, fmt.Errorf("store: read a turn: %w", err)
-	}
 	// The calls the turn claimed, as RemoveTurn finds them, whether or not an
 	// event read here names them.
-	claimed, err := s.r.Query(`SELECT exchange FROM call_turns WHERE session = ? AND turn = ?`, session, turn)
-	if err != nil {
-		return h, fmt.Errorf("store: read a turn: %w", err)
-	}
-	for claimed.Next() {
-		var x string
-		if err := claimed.Scan(&x); err != nil {
-			claimed.Close()
-			return h, fmt.Errorf("store: read a turn: %w", err)
-		}
+	for _, x := range claimed {
 		exchanges[x] = true
-	}
-	err = claimed.Err()
-	claimed.Close()
-	if err != nil {
-		return h, fmt.Errorf("store: read a turn: %w", err)
 	}
 	// Each event of a call names how many events of its kind and call the
 	// turn holds, so control's count by kind and call is checked against the
@@ -292,9 +332,7 @@ func (s *Store) RemoveTurn(session, turn string, h TurnHolding) (Removed, error)
 	if _, err := tx.Exec(`DELETE FROM removing`); err != nil {
 		return out, fmt.Errorf("store: remove a turn: %w", err)
 	}
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO removing(exchange)
-		SELECT json_extract(data, '$.exchange') FROM events WHERE (`+turnEvents+`) AND COALESCE(json_extract(data, '$.exchange'), '') <> ''
-		UNION SELECT exchange FROM call_turns WHERE session = ?1 AND turn = ?2`, session, turn); err != nil {
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO removing(exchange) `+removingExchanges("main"), session, turn); err != nil {
 		return out, fmt.Errorf("store: remove a turn: %w", err)
 	}
 	var later int
