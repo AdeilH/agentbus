@@ -22,6 +22,7 @@ import (
 	"github.com/staysup/agentbus/harness"
 	"github.com/staysup/agentbus/proctag"
 	"github.com/staysup/agentbus/racetest"
+	"github.com/staysup/agentbus/testchild"
 	"github.com/staysup/agentbus/testwait"
 )
 
@@ -77,6 +78,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "the guard's child reached the tests")
 		os.Exit(4)
 	}
+	// A run that nears its -timeout first has the controls and runners its
+	// tests started write their goroutine stacks to the log (testchild).
+	flag.Parse()
+	testchild.Watch()
 	os.Exit(m.Run())
 }
 

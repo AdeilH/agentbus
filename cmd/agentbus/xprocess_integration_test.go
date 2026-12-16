@@ -37,6 +37,7 @@ import (
 	"testing"
 
 	"github.com/staysup/agentbus/event"
+	"github.com/staysup/agentbus/testchild"
 	"github.com/staysup/agentbus/testwait"
 )
 
@@ -278,6 +279,9 @@ func (x *xproc) spawnCmd(t *testing.T, tag string, args, env []string, ready *re
 	t.Helper()
 	cmd := exec.Command(x.bin, args...)
 	cmd.Env = env
+	// Its stacks reach the log when the test fails or the run nears its
+	// -timeout (testchild).
+	testchild.Prepare(cmd)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -286,12 +290,21 @@ func (x *xproc) spawnCmd(t *testing.T, tag string, args, env []string, ready *re
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
+	child := testchild.Add(tag, cmd.Process.Pid, done, "")
 	t.Cleanup(func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
+		stop := "SIGTERM"
+		if t.Failed() {
+			// Where it was when the test gave up: its goroutine stacks.
+			stop = "SIGQUIT"
+			child.Quit()
+		} else {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+		}
 		// done closes when the process's stderr closes: it and every child
 		// that holds its stderr have ended.
-		testwait.Recv2(t, fmt.Sprintf("%s (pid %d) and the children holding its stderr to stop on SIGTERM", tag, cmd.Process.Pid), done)
+		testwait.Recv2(t, fmt.Sprintf("%s (pid %d) and the children holding its stderr to stop on %s", tag, cmd.Process.Pid, stop), done)
 		_ = cmd.Wait()
+		child.Remove()
 	})
 	got := make(chan string, 1)
 	go func() {
@@ -300,7 +313,7 @@ func (x *xproc) spawnCmd(t *testing.T, tag string, args, env []string, ready *re
 		sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 		for sc.Scan() {
 			line := sc.Text()
-			t.Logf("[%s] %s", tag, line)
+			testchild.Log(t.Logf, tag, line)
 			if m := ready.FindStringSubmatch(line); m != nil {
 				select {
 				case got <- m[1]:

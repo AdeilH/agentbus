@@ -452,6 +452,21 @@ func TestRunReadOnlyRetired(t *testing.T) {
 	}
 }
 
+// notRunners names the kinds of evs, but a runner's own. The built-in runner
+// records on its own clock while a test runs: runner.reported each time a
+// probe changes what it found of a CLI (its version, its login, its models),
+// which a slow probe under load does after the first report. No request
+// stores one, so a refused request is checked by every other kind.
+func notRunners(evs []store.Record) []string {
+	var kinds []string
+	for _, e := range evs {
+		if !strings.HasPrefix(string(e.Kind), "runner.") {
+			kinds = append(kinds, string(e.Kind))
+		}
+	}
+	return kinds
+}
+
 func TestRunRefusals(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -495,8 +510,8 @@ func TestRunRefusals(t *testing.T) {
 		}
 		if evs, err := svc.store.After(before, store.Filter{}, 10); err != nil {
 			t.Fatal(err)
-		} else if len(evs) != 0 {
-			t.Errorf("workspace %s: a refused workspace stored events", tc.name)
+		} else if stray := notRunners(evs); len(stray) != 0 {
+			t.Errorf("workspace %s: a refused workspace stored events: %v", tc.name, stray)
 		}
 	}
 
@@ -549,9 +564,9 @@ func TestRunRefusals(t *testing.T) {
 		if evs, err := svc.store.After(before, store.Filter{}, 10); err != nil {
 			t.Fatal(err)
 		} else {
-			for _, e := range evs {
-				if e.Kind != "turn.ended" { // control's session-less reactor trigger
-					t.Errorf("%s: a refused turn stored events", tc.name)
+			for _, e := range notRunners(evs) {
+				if e != "turn.ended" { // control's session-less reactor trigger
+					t.Errorf("%s: a refused turn stored events: %s", tc.name, e)
 				}
 			}
 		}

@@ -100,10 +100,21 @@ func (x *xproc) waitTurnEnd(turn, want string) {
 
 // keptOrClosed reads control's event stream from its start until a put-away
 // of workspace ws is decided: true when its copy was kept, false when it was
-// put away.
+// put away. From the start, with the store and after=0: without them the
+// stream sends only events newer than the connection, so a put-away decided
+// before it connected was never seen and the test waited until its
+// -timeout (CI run 49647979417, 2026-12-15: 35 minutes on a loaded macOS
+// runner, in TestXProcAskedWorkspaceWithNoChangesIsPutAway).
 func (x *xproc) keptOrClosed(ws string) bool {
 	x.t.Helper()
-	req, _ := http.NewRequest("GET", x.base+"/api/v0/events", nil)
+	code, raw := x.get("/api/v0/sessions")
+	var snap struct {
+		Store string `json:"store"`
+	}
+	if code != 200 || json.Unmarshal(raw, &snap) != nil || snap.Store == "" {
+		x.t.Fatalf("GET /api/v0/sessions: %d %s", code, raw)
+	}
+	req, _ := http.NewRequest("GET", x.base+"/api/v0/events?store="+snap.Store+"&after=0", nil)
 	req.Header.Set("Authorization", "Bearer "+x.tok)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -152,6 +163,12 @@ func TestXProcAskedWorkspaceWithNoChangesIsPutAway(t *testing.T) {
 	}
 	if x.askedWS(ws).Closed == nil {
 		t.Fatal("the put-away did not close the copy")
+	}
+	// Read again now that the put-away is surely on the record before the
+	// stream connects: the read starts at the record's start, so it still
+	// finds it (before, it waited for an event that had already passed).
+	if x.keptOrClosed(ws) {
+		t.Fatal("a second read of the put-away found the copy kept")
 	}
 	code, again := x.startTurnX(map[string]any{"session": session, "agent": worker, "prompt": "again"})
 	if code/100 != 2 {

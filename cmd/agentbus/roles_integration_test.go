@@ -29,6 +29,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/staysup/agentbus/testchild"
 )
 
 // pinStandIn is claude for these tests. A turn appends its prompt to a.txt,
@@ -93,7 +95,6 @@ func startProc(t *testing.T, bin, home, standInDir string, args ...string) *proc
 	}
 	p.cmd = exec.Command(bin, args...)
 	p.cmd.Stdout, p.cmd.Stderr = logf, logf
-	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var env []string
 	for _, kv := range ownEnv(t).Environ() {
 		k, _, _ := strings.Cut(kv, "=")
@@ -104,12 +105,22 @@ func startProc(t *testing.T, bin, home, standInDir string, args ...string) *proc
 		env = append(env, kv)
 	}
 	p.cmd.Env = append(env, "PATH="+standInDir+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENTBUS_HOME="+home)
+	// A process group of its own, and its stacks in the log when the test
+	// fails or the run nears its -timeout (testchild).
+	testchild.Prepare(p.cmd)
 	if err := p.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	go func() { p.cmd.Wait(); logf.Close(); close(p.done) }()
+	child := testchild.Add(strings.Join(args, " "), p.cmd.Process.Pid, p.done, p.log)
 	t.Cleanup(func() {
-		_ = p.cmd.Process.Signal(syscall.SIGTERM)
+		defer child.Remove()
+		if t.Failed() {
+			// Where it was when the test gave up: its goroutine stacks.
+			child.Quit()
+		} else {
+			_ = p.cmd.Process.Signal(syscall.SIGTERM)
+		}
 		<-p.done // a service that does not stop on SIGTERM waits here
 		if args[0] == "up" {
 			stopBuiltinRunners(t, p.log, home)

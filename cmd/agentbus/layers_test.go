@@ -108,17 +108,17 @@ func TestPackageLayers(t *testing.T) {
 			"homefiles", "applied", "models", "ids"}, jobSide...)},
 		{controlSide, []string{"wall"}},
 		// testwait, the one way a test waits, proctest, how a test reads a
-		// process's state, and racetest, the race setting of a test's
-		// children, use nothing of the module, so every package's tests may
-		// use them.
-		{[]string{"testwait", "proctest", "racetest"}, append([]string{"harness", "run", "agents", "workspace", "isolation", "api", "gateway", "adapter", "event",
+		// process's state, racetest, the race setting of a test's
+		// children, and testchild, the stacks of a test's children, use
+		// nothing of the module, so every package's tests may use them.
+		{[]string{"testwait", "proctest", "racetest", "testchild"}, append([]string{"harness", "run", "agents", "workspace", "isolation", "api", "gateway", "adapter", "event",
 			"cost", "replay", "store", "body", "logfile", "settings", "cmd", "folders", "connector", "blobs", "credentials", "netjail",
 			"homefiles", "applied", "models", "ids", "wall", "machine", "toolreg", "tools", "redact"}, jobSide...)},
 		// proctag, a turn's tag on its processes, uses nothing of the
 		// module, so every package may use it.
 		{[]string{"proctag"}, append([]string{"harness", "run", "agents", "workspace", "isolation", "api", "gateway", "adapter", "event",
 			"cost", "replay", "store", "body", "logfile", "settings", "cmd", "folders", "connector", "blobs", "credentials", "netjail",
-			"homefiles", "applied", "models", "ids", "wall", "machine", "toolreg", "tools", "redact", "testwait", "proctest", "racetest"}, jobSide...)},
+			"homefiles", "applied", "models", "ids", "wall", "machine", "toolreg", "tools", "redact", "testwait", "proctest", "racetest", "testchild"}, jobSide...)},
 		// redact, the one redactor of secrets in text, uses nothing of the
 		// module, so every package may use it.
 		{[]string{"redact"}, append([]string{"harness", "run", "agents", "workspace", "isolation", "api", "gateway", "adapter", "event",
