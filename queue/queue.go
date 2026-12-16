@@ -1137,6 +1137,9 @@ type Queue struct {
 	retry       RetryPolicy
 	retryLimits func() (Limits, error)
 	retryAgent  AgentOf
+	// turnLimit reads the time limit of a turn no person started
+	// (ReadTurnLimitWith, timelimit.go).
+	turnLimit TurnLimitReader
 }
 
 // By says who asked for a job, by the kind of token it came with (the
@@ -1850,6 +1853,13 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, budget 
 	if err != nil {
 		return job, false, err
 	}
+	// The time limit of a turn no person started is the policy's, filled
+	// after the hash: it is control's, not what the caller asked, so a retry
+	// of the request matches whatever the policy says then (timelimit.go).
+	limit, err := q.timeLimitOf(kind, spec, links)
+	if err != nil {
+		return job, false, err
+	}
 	err = q.tx(func(tx *sql.Tx) error {
 		if key != "" {
 			var id, h, awaited, jobLinks string
@@ -1985,7 +1995,9 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, budget 
 				return err
 			}
 		}
-		sb, _ := json.Marshal(spec)
+		kept := spec
+		kept.TimeLimit = limit
+		sb, _ := json.Marshal(kept)
 		lb, _ := json.Marshal(stored(links))
 		var k, sess, tr any
 		if key != "" {

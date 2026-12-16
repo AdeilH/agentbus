@@ -172,7 +172,9 @@ const askCaps = "[limits] in the settings (PUT /api/v0/settings/permissions): th
 	"Each turn is in one request tree, recorded when it is made, and the cap counts by turn: " +
 	"a turn that continues another session counts against the asker's tree, never that session's earlier turns. " +
 	"The cap holds every turn the tree gets: asked work, and the reply an on delivers. " +
-	"There is no cap on depth or on how many turns are asked for: those retired in 0.6.11."
+	"There is no cap on depth or on how many turns are asked for: those retired in 0.6.11. " +
+	"Each turn an agent or AgentBus starts also has a time limit, max_minutes_per_agent_turn (180 minutes by default, 0 is off), unless the request names timeout_minutes: " +
+	"past it the turn ends failed with reason timeout, and its asker hears so."
 
 // spec is the description as served, built on first use. New builds it, so a
 // table or type it cannot describe stops the service from starting.
