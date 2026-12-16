@@ -715,7 +715,9 @@ type Links struct {
 	// from control's table (api, run.KeyGrant); on work below such a turn
 	// (asked, delivered, retried), the same key, carried down when the job
 	// is made (keyof.go). Control binds them to the turn's events
-	// (jobs/record.go).
+	// (jobs/record.go). Not part of the request's identity (hashLinks): a
+	// retry through another of the person's keys finds the turn, which stays
+	// the first key's.
 	KeyID   string `json:"key_id,omitempty"`
 	KeyName string `json:"key_name,omitempty"`
 	// MadeBy: for a turn an on delivered, the on's maker: the turn that
@@ -1811,7 +1813,9 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, budget 
 	if deliver != nil {
 		deliverTo = deliver.Session
 	}
-	hashFor := func(spec Spec) (string, error) {
+	// The request's hash: spec as asked, with links l (hashLinks(links), or
+	// as 0.6.15 and 0.6.16 hashed them, below).
+	hashFor := func(spec Spec, l Links) (string, error) {
 		specBytes, err := spec.asked().hashBytes()
 		if err != nil {
 			return "", err
@@ -1821,29 +1825,48 @@ func (q *Queue) createAt(team, kind, key string, spec Spec, links Links, budget 
 			Spec     json.RawMessage `json:"spec"`
 			Links    Links           `json:"links"`
 			Delivery string          `json:"delivery,omitempty"`
-		}{kind, specBytes, hashLinks(links), deliverTo}), nil
+		}{kind, specBytes, l, deliverTo}), nil
 	}
-	hash, err := hashFor(spec)
+	hash, err := hashFor(spec, hashLinks(links))
 	if err != nil {
 		return job, false, err
 	}
 	err = q.tx(func(tx *sql.Tx) error {
 		if key != "" {
-			var id, h, awaited string
-			err := tx.QueryRow(`SELECT id, request_hash, COALESCE(json_extract(spec, '$.awaited'), '') FROM jobs WHERE team = ? AND idem_key = ?`, team, key).Scan(&id, &h, &awaited)
+			var id, h, awaited, jobLinks string
+			err := tx.QueryRow(`SELECT id, request_hash, COALESCE(json_extract(spec, '$.awaited'), ''), links FROM jobs WHERE team = ? AND idem_key = ?`, team, key).Scan(&id, &h, &awaited, &jobLinks)
+			// was is the request as the key's job was asked.
+			was := spec
 			if err == nil && h != hash && awaited != "" && spec.Awaits == "" {
 				// The key's turn waited for its workspace, so it was asked
 				// with no folders; this retry comes once the workspace is
 				// made, and names them (awaits.go).
-				was := spec
 				was.Awaits = awaited
-				if hash, err = hashFor(was); err != nil {
+				if hash, err = hashFor(was, hashLinks(links)); err != nil {
 					return err
 				}
 			}
 			if err == nil {
 				if h != hash {
-					return ErrKeyConflict
+					// compat 0.6.17: drop the keyed hash. From 0.6.15 until
+					// this change the API key a turn was asked with was hashed
+					// into its request (hashLinks left it in), and a job made
+					// then keeps that hash. So a hash that differs is compared
+					// once more with the request as it was hashed then: was,
+					// with the API key the job was made with, from its stored
+					// links, whichever one sent this retry. A request of other
+					// fields differs there too.
+					var first Links
+					_ = json.Unmarshal([]byte(jobLinks), &first)
+					keyed := hashLinks(links)
+					keyed.KeyID, keyed.KeyName = first.KeyID, first.KeyName
+					old, err := hashFor(was, keyed)
+					if err != nil {
+						return err
+					}
+					if h != old {
+						return ErrKeyConflict
+					}
 				}
 				job.ID = id
 				return nil
