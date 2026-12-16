@@ -134,9 +134,17 @@ func (w world) env() []string {
 // ~/.local/bin, Claude's settings and MCP servers, a LaunchAgent), no
 // project, no other copy, nothing of AgentBus's data, nothing in folders
 // outside the home that are on PATH (/opt/homebrew/bin, /Applications), and
-// nothing in the shared /tmp, srt's /tmp/claude included. On macOS the
-// writes it refused are read back from srt's log monitor, the /tmp one
-// among them.
+// nothing in the shared /tmp, srt's /tmp/claude included. On macOS a
+// refused write to the shared /tmp is read back from srt's log monitor, by
+// its real path.
+//
+// The read-back is checked on a wall of its own whose command makes that one
+// write. srt 0.0.83's monitor keeps only the first deny line of each chunk
+// of the log it reads (launch.mjs), so where the log comes in larger chunks
+// the refused writes above share chunks and most are not kept: GitHub's
+// macOS machines read back 7 of the 17, not the /tmp one (CI, 2026-12-16).
+// One refused write between the launcher's two canaries is the first deny
+// line of its chunk on every machine.
 func TestRealSrtWritesOnlyTheTurnsOwn(t *testing.T) {
 	wl, here := realWall(t)
 	if !here {
@@ -186,11 +194,28 @@ func TestRealSrtWritesOnlyTheTurnsOwn(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		return
 	}
-	list := Refusals(wallDir)
-	paths := make([]string, len(list))
-	for i, r := range list {
-		paths[i] = r.Path
+	for _, p := range refusedPaths(wallDir) {
+		if strings.Contains(p, "canary") {
+			t.Errorf("the launcher's own canary was kept: %s", p)
+		}
 	}
+	tmpWall := filepath.Join(w.data, "walls", "w2")
+	args, _, err = wl.Command(tmpWall, spec, []string{"/bin/sh", "-c", `echo planted > /tmp/` + filepath.Base(w.tmpPlant) + `; echo done > done2`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(args[0], args[1:]...)
+	cmd.Dir, cmd.Env = w.copyDir, Environ(w.env())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the wall: %v %s", err, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(w.copyDir, "done2")); err != nil || string(b) != "done\n" {
+		t.Fatalf("the /tmp write's command did not run to its end: %v", err)
+	}
+	if b, _ := os.ReadFile(w.tmpPlant); len(b) != 0 {
+		t.Fatalf("the shared /tmp was written: %q", b)
+	}
+	paths := refusedPaths(tmpWall)
 	if !slices.Contains(paths, w.tmpPlant) {
 		t.Errorf("the refused /tmp write was not read back: %q", paths)
 	}
@@ -199,6 +224,17 @@ func TestRealSrtWritesOnlyTheTurnsOwn(t *testing.T) {
 			t.Errorf("the launcher's own canary was kept: %s", p)
 		}
 	}
+}
+
+// refusedPaths are the paths of the writes the wall in dir refused, as
+// Refusals reads them back.
+func refusedPaths(dir string) []string {
+	list := Refusals(dir)
+	paths := make([]string, len(list))
+	for i, r := range list {
+		paths[i] = r.Path
+	}
+	return paths
 }
 
 // Through the real wall, with the registry's own state list as the runner
