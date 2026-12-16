@@ -2016,14 +2016,15 @@ func wallSpec(w engine.Wall) wall.Spec {
 // which the turn's hint names (engine.Config.WallWritable).
 func wallWritable(w engine.Wall) ([]string, error) { return wallSpec(w).Writable() }
 
-// wallRefused reads the writes a turn's wall refused (wall.Refusals).
-func wallRefused(dir string) []engine.WallRefusal {
-	list := wall.Refusals(dir)
+// wallRefused reads the writes a turn's wall refused, and whether it marked
+// them incomplete (wall.Refusals).
+func wallRefused(dir string) ([]engine.WallRefusal, bool) {
+	list, incomplete := wall.Refusals(dir)
 	out := make([]engine.WallRefusal, len(list))
 	for i, r := range list {
 		out[i] = engine.WallRefusal{Path: r.Path, Operation: r.Operation, Process: r.Process, Count: r.Count}
 	}
-	return out
+	return out, incomplete
 }
 
 // wallError is why a wall was not built, in fixed words: a copy that
