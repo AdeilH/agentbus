@@ -539,6 +539,7 @@ const (
 	applyBusy          = "an apply of an earlier turn of this session has not ended; ask again once it has"
 	applyUpdateInTurn  = "a turn of this workspace took in your folder while it runs, so nothing can be applied until it ends; then apply the workspace, which carries that turn's changes too"
 	applyOffline       = "the folder's machine is offline, so nothing was written: start agentbus runner there, then ask again"
+	applyTurnNotEnded  = "a turn of this workspace has not ended, so its changes are not ready yet; ask again once it ends (turn.ended)"
 )
 
 // POST /api/v0/workspaces/<id>/apply: put the turn's changes into the person's

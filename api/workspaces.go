@@ -821,6 +821,9 @@ func (a *API) applyWorkspace(w http.ResponseWriter, r *http.Request, id string) 
 	case errors.Is(err, queue.ErrUpdateInTurn):
 		writeError(w, http.StatusConflict, applyUpdateInTurn)
 		return
+	case errors.Is(err, queue.ErrTurnNotEnded):
+		writeError(w, http.StatusConflict, applyTurnNotEnded)
+		return
 	case errors.Is(err, queue.ErrMachineOffline):
 		writeError(w, http.StatusServiceUnavailable, applyOffline)
 		return

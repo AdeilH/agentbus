@@ -831,6 +831,7 @@ type TurnChanges struct {
 	// DiffsCut: some files' diffs were left out, as all diffs together
 	// passed 1 MiB.
 	DiffsCut       bool          `json:"diffs_cut,omitempty" doc:"Some text files have no diff here: all the turn's diffs together passed 1 MiB, and the later ones were left out (each marked diff_left_out)."`
+	DiffsWhy       string        `json:"diffs_why,omitempty" doc:"Why no file has a diff here, when the runner could make none: its git, from AgentBus's tools bundle, is missing (a build without the bundle, and no git on PATH). Fixed wording."`
 	ContentLeftOut bool          `json:"content_left_out,omitempty" doc:"Some small text files have no content here, to keep the event small."`
 	Error          string        `json:"error,omitempty" doc:"The workspace could not be read at the end of the turn."`
 	Files          []ChangedFile `json:"files" doc:"Each changed file, sorted by path."`
@@ -963,6 +964,7 @@ type Previewed struct {
 	Count     int             `json:"count" doc:"Every file the apply would write or remove, and every conflict, counted whole; files may list fewer, with truncated."`
 	Truncated bool            `json:"truncated,omitempty" doc:"files is not every file: too many to send, so later ones were left out; count still counts them, so count minus the files listed is how many are not here."`
 	DiffsCut  bool            `json:"diffs_cut,omitempty" doc:"Some text files have no diff: all diffs together passed 1 MiB and the later ones were left out (each diff_left_out)."`
+	DiffsWhy  string          `json:"diffs_why,omitempty" doc:"Why no file has a diff or line counts here, when the runner could make none: its git, from AgentBus's tools bundle, is missing (a build without the bundle, and no git on PATH). Fixed wording. Each such file is diff_left_out, with added and removed 0."`
 	Files     []PreviewedFile `json:"files" doc:"Each file the apply would write or remove, and each conflict, sorted by path."`
 	Conflicts []RefusedFile   `json:"conflicts,omitempty" doc:"Each file in the folder that would refuse the apply, with why. Those files are in files too."`
 }
@@ -971,9 +973,9 @@ type Previewed struct {
 type PreviewedFile struct {
 	Path        string  `json:"path"`
 	Change      string  `json:"change" doc:"added, modified or deleted, against the folder now."`
-	Added       int     `json:"added" doc:"Lines the change adds. 0 when no diff could be made."`
-	Removed     int     `json:"removed" doc:"Lines the change removes. 0 when no diff could be made."`
-	Diff        *string `json:"diff,omitempty" doc:"The unified diff from the folder now to what the apply would write, for small text on both sides."`
+	Added       int     `json:"added" doc:"Lines the change adds, as git diff --numstat counts them. 0 when no diff could be made."`
+	Removed     int     `json:"removed" doc:"Lines the change removes, as git diff --numstat counts them. 0 when no diff could be made."`
+	Diff        *string `json:"diff,omitempty" doc:"git's unified diff from the folder now to what the apply would write, for small text on both sides."`
 	DiffLeftOut bool    `json:"diff_left_out,omitempty" doc:"The content changes and no diff is here: binary, a link, over 256 KiB, or past the 1 MiB of all diffs."`
 	OldMode     string  `json:"old_mode,omitempty" doc:"The file's permission bits in the folder now, in octal such as 0644, when the apply changes them; with new_mode."`
 	NewMode     string  `json:"new_mode,omitempty" doc:"The permission bits the apply leaves, in octal such as 0755, when they change; with old_mode."`

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -107,7 +108,7 @@ func TestSessionChangesPreview(t *testing.T) {
 		if f.Diff == nil {
 			t.Fatalf("%s: no diff", f.Path)
 		}
-		if d := workspace.Unified(f.Path, bytesOf(before, f.Path), bytesOf(after, f.Path), f.Change); d != *f.Diff {
+		if d, _, _, _ := workspace.UnifiedCount(context.Background(), f.Path, bytesOf(before, f.Path), bytesOf(after, f.Path), f.Change); d != *f.Diff {
 			t.Errorf("%s: preview %q, the apply's change %q", f.Path, *f.Diff, d)
 		}
 	}
@@ -285,10 +286,12 @@ func TestSessionChangesNotIsolated(t *testing.T) {
 	}
 }
 
-// A session whose first turn has not ended has nothing to apply yet, and is
-// isolated as its workspace's sandbox says: a copy when sandbox is true, the
-// folder as it is when false (his rule, 2026-11-21). An older policy file
-// that still holds the retired isolation key, "none" too, changes nothing.
+// A session whose first turn has not ended is isolated as its workspace's
+// sandbox says: a copy when sandbox is true, the folder as it is when false
+// (his rule, 2026-11-21). A copy's changes are not ready until that turn
+// ends: 409, never an empty preview, which read as nothing to apply (#457).
+// The folder as it is has nothing to apply. An older policy file that still
+// holds the retired isolation key, "none" too, changes nothing.
 func TestSessionChangesFirstTurnRunning(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -311,12 +314,13 @@ func TestSessionChangesFirstTurnRunning(t *testing.T) {
 			os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one\n"), 0o644)
 			first := e.firstTurn(t, folder, "claude", "hold", tc.sandbox)
 			tokenOf(t, dir, "hold") // the turn is running
-			c := changesOf(t, e, first.Session)
-			why := ""
-			if !tc.isolated {
-				why = changesNotIsolated
-			}
-			if c.Isolated != tc.isolated || c.Unapplied || c.Why != why || c.Turn != "" || len(c.Files) != 0 {
+			if tc.isolated {
+				ws, _, _ := e.store.WorkspaceOf(ids.SessionID(first.Session))
+				code, out := as(t, e, token, "GET", "/api/v0/workspaces/"+string(ws)+"/changes", "")
+				if code != 409 || !strings.Contains(out, applyTurnNotEnded) {
+					t.Fatalf("preview while the first turn runs: %d %s, want 409 not ready", code, out)
+				}
+			} else if c := changesOf(t, e, first.Session); c.Isolated || c.Unapplied || c.Why != changesNotIsolated || c.Turn != "" || len(c.Files) != 0 {
 				t.Fatalf("preview while the first turn runs: %+v", c)
 			}
 			release(dir, "hold")

@@ -23,6 +23,27 @@ var ErrMachineOffline = errors.New("queue: the folder's machine is offline")
 // ErrApplyBusy: an apply of the session up to an earlier turn has not ended.
 var ErrApplyBusy = errors.New("queue: an apply of this session has not ended")
 
+// ErrTurnNotEnded: the workspace has nothing to apply in the record, but a
+// turn of it has not ended, and its changes reach the record only at its end
+// (turn.changed, then turn.ended). Asked then, its changes are not ready,
+// never nothing.
+var ErrTurnNotEnded = errors.New("queue: a turn of the workspace has not ended")
+
+// notReady is ErrTurnNotEnded when a turn job of ws has not ended, else nil.
+// The caller holds applyMu, under which a turn's outcome and its job's end
+// are one step (Outcome), so a turn is either here or in the record.
+func (q *Queue) notReady(team string, ws ids.WorkspaceID) error {
+	var n int
+	if err := q.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE team = ? AND `+jobWorkspace+` = ?
+		AND kind = 'turn' AND ended IS NULL`, team, string(ws)).Scan(&n); err != nil {
+		return fmt.Errorf("queue: turns in flight: %w", err)
+	}
+	if n > 0 {
+		return ErrTurnNotEnded
+	}
+	return nil
+}
+
 // Applies are the apply jobs of turn, newest first.
 func (q *Queue) Applies(team, turn string) ([]Job, error) {
 	return q.appliesWhere(team, `json_extract(links, '$.applies_turn') = ?`, turn)
@@ -180,9 +201,20 @@ func (q *Queue) ApplyWorkspace(team string, ws ids.WorkspaceID, turn string, by 
 			} else if busy {
 				return Job{}, false, ErrApplyBusy
 			}
+			if err := q.notReady(team, ws); err != nil {
+				return Job{}, false, err
+			}
 			return Job{}, false, ErrAllApplied
 		}
-		turn = head
+		j, created, err := q.applyLocked(team, head, by)
+		if err == nil && !created && j.Ended != nil {
+			// Every turn in the record is applied already; one not ended
+			// may still change the copy.
+			if nerr := q.notReady(team, ws); nerr != nil {
+				return Job{}, false, nerr
+			}
+		}
+		return j, created, err
 	} else {
 		tws, werr := q.turnWorkspaceID(team, turn)
 		if werr != nil {
@@ -394,6 +426,9 @@ func (q *Queue) PreviewBy(team string, wsID ids.WorkspaceID, by *By) (job Job, t
 		if first.Repo == "" && first.RepoRef == "" && !first.Isolate {
 			return Job{}, "", 0, ErrNotIsolated
 		}
+		if err := q.notReady(team, wsID); err != nil {
+			return Job{}, "", 0, err
+		}
 		return Job{}, "", 0, ErrNoCopyYet
 	case ws.Kind != WorkspaceCopy && ws.Kind != WorkspaceWorktree:
 		return Job{}, "", 0, ErrNotIsolated
@@ -416,6 +451,9 @@ func (q *Queue) PreviewBy(team string, wsID ids.WorkspaceID, by *By) (job Job, t
 		return Job{}, "", 0, err
 	}
 	if !has {
+		if err := q.notReady(team, wsID); err != nil {
+			return Job{}, "", 0, err
+		}
 		return Job{}, "", 0, ErrAllApplied
 	}
 	p, done, applying, err := q.planApply(team, turn, by)
@@ -425,6 +463,9 @@ func (q *Queue) PreviewBy(team string, wsID ids.WorkspaceID, by *By) (job Job, t
 	case applying && done.Ended == nil:
 		return Job{}, turn, applies, ErrApplyBusy
 	case applying:
+		if err := q.notReady(team, wsID); err != nil {
+			return Job{}, turn, applies, err
+		}
 		return Job{}, turn, applies, ErrAllApplied
 	}
 	if ok, err := q.MachineSeen(team, p.spec.Machine); err != nil {

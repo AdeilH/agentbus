@@ -605,6 +605,9 @@ func (c *Connector) PreviewPlaces(ctx context.Context, places []workspace.Place,
 		out.Count += one.Count
 		out.Truncated = out.Truncated || one.Truncated
 		out.DiffsCut = out.DiffsCut || one.DiffsCut
+		if out.DiffsWhy == "" {
+			out.DiffsWhy = one.DiffsWhy
+		}
 	}
 	sort.Slice(out.Files, func(i, j int) bool { return out.Files[i].Path < out.Files[j].Path })
 	sort.Slice(out.Conflicts, func(i, j int) bool { return out.Conflicts[i].Path < out.Conflicts[j].Path })
@@ -1212,7 +1215,18 @@ func (c *Connector) preview(ctx context.Context, rt *os.Root, shown []shownFile,
 		case bytes.Equal(old, cur):
 			// Only its mode changes.
 		default:
-			d, add, rem := workspace.UnifiedCount(f.rel, old, cur, pf.Change)
+			d, add, rem, err := workspace.UnifiedCount(ctx, f.rel, old, cur, pf.Change)
+			if errors.Is(err, workspace.ErrNoGit) {
+				pf.DiffLeftOut, p.DiffsWhy = true, workspace.DiffsNoGit
+				break
+			}
+			if err != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					return queue.PreviewResult{}, cerr
+				}
+				pf.DiffLeftOut = true
+				break
+			}
 			if len(d) > budget {
 				pf.DiffLeftOut, p.DiffsCut = true, true
 				break

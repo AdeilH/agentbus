@@ -77,6 +77,7 @@ import (
 	"github.com/staysup/agentbus/store"
 	"github.com/staysup/agentbus/toolreg"
 	"github.com/staysup/agentbus/wall"
+	"github.com/staysup/agentbus/workspace"
 )
 
 const (
@@ -145,6 +146,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	}
 	if args[0] == "open" {
 		return runOpen(args[1:], home, getenv, stdout, stderr)
+	}
+	if args[0] == "record" {
+		return runRecord(args[1:], home, stdout, stderr)
 	}
 	c, ok := parse(args, home, stderr)
 	if !ok {
@@ -1910,10 +1914,12 @@ func (c config) cloudCodeOr() *url.URL {
 	return mustParse(cloudCode)
 }
 
-// useOwnGit has isolation's private repo run the git of the tools bundle
+// useOwnGit has isolation's private repo, and every diff a change or a
+// preview shows (workspace.UseDiffGit), run the git of the tools bundle
 // beside agentbus, before the runner opens a copy. With no bundle there, or
-// one whose git does not run on this system (wall.Git runs it once), it runs
-// the git on PATH, as before. A bundle that is not the locked one is said once: the wall refuses
+// one whose git does not run on this system (wall.Git runs it once), they
+// run the git on PATH, as before; with none there either, diffs are left
+// out with workspace.DiffsNoGit. A bundle that is not the locked one is said once: the wall refuses
 // every Copy turn with the same line, so no copy runs on it.
 func useOwnGit(say func(string, ...any), logf func(string, ...any)) {
 	program, env, there, err := wall.Git()
@@ -1923,6 +1929,7 @@ func useOwnGit(say func(string, ...any), logf func(string, ...any)) {
 		logf("runner.tools git=refused")
 	case there:
 		isolation.UsePrivateGit(program, env)
+		workspace.UseDiffGit(program, env)
 		logf("runner.tools git=bundle")
 	}
 }
