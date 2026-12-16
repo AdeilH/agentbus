@@ -627,6 +627,9 @@ type service struct {
 
 // start opens the store, makes the token if needed, and serves.
 func start(c config) (*service, error) {
+	// Each step of the start is timed, and logged once the log opens
+	// (startClock): fixed names, milliseconds only.
+	clk := newStartClock(time.Now)
 	c.listen = withPort(c.listen)
 	loopback, err := checkListen(c.listen)
 	if err != nil {
@@ -692,6 +695,7 @@ func start(c config) (*service, error) {
 		}
 		cfgStore = sdb
 	}
+	clk.step("settings")
 	// The data folder's own files, which no turn may edit: a turn that could
 	// would raise its own limits, or read a token.
 	protect := cfgStore.Protected()
@@ -725,6 +729,8 @@ func start(c config) (*service, error) {
 	if err != nil {
 		return nil, err
 	}
+	clk.step("store_open")
+	clk.store(st.OpenSteps())
 	if c.mode != modeRunner {
 		// The turn keys are random and derive from no key (firstkey.go).
 		if turnKeys, err = loadTurnKeys(c.home); err != nil {
@@ -804,6 +810,7 @@ func start(c config) (*service, error) {
 			st.Close()
 			return nil, err
 		}
+		clk.step("queue_open")
 		// The person's first API key: made at setup, or on an upgrade the
 		// token the data folder kept, so nothing breaks.
 		var say string
@@ -834,6 +841,7 @@ func start(c config) (*service, error) {
 			st.Close()
 			return nil, err
 		}
+		clk.step("keys")
 		// A job stored before folder references still names a path: the
 		// runner that takes it registers it there (runner.folderPath), in up
 		// as in server.
@@ -876,6 +884,7 @@ func start(c config) (*service, error) {
 				return nil, err
 			}
 		}
+		clk.step("migrate_workspaces")
 		// Every session from before 0.6.14 gets its agent: the agent of its
 		// latest turn on one (store.MigrateSessionAgents). It writes one
 		// session.agent per such session and nothing else; a second start
@@ -885,6 +894,7 @@ func start(c config) (*service, error) {
 			st.Close()
 			return nil, err
 		}
+		clk.step("migrate_session_agents")
 		// Then, once, a command session from before 0.6.15 (one an agent's
 		// turn asked for, whose first turn ran a command) gets shell; no other
 		// session is given one (store.MigrateCommandSessions, done mark
@@ -894,6 +904,7 @@ func start(c config) (*service, error) {
 			st.Close()
 			return nil, err
 		}
+		clk.step("migrate_command_sessions")
 		// Every agent from before 0.6.15 takes the mode of its latest session,
 		// and one with no session the default (agents.Store.GiveModes), once:
 		// after the sessions have their agents, so each agent's sessions are
@@ -903,6 +914,7 @@ func start(c config) (*service, error) {
 			st.Close()
 			return nil, err
 		}
+		clk.step("agent_modes")
 		// A workspace recorded before 0.6.6 has part of its applied state in the
 		// queue's job rows only: snapshot it into the record, once, before the
 		// finisher runs, so the record alone answers it (jobs.MigrateApplied).
@@ -911,6 +923,7 @@ func start(c config) (*service, error) {
 			st.Close()
 			return nil, err
 		}
+		clk.step("migrate_applied")
 		// A turn that ended before 0.6.12 kept none of its own updates'
 		// changesets, so nothing kept them from the sweep: give them back
 		// from the record before the first sweep (#248).
@@ -919,6 +932,7 @@ func start(c config) (*service, error) {
 			st.Close()
 			return nil, err
 		}
+		clk.step("migrate_turn_updates")
 		// Every file of a snapshot or of a turn's changes goes through the
 		// control plane's blob store.
 		if bs, err = blobs.Open(filepath.Join(c.home, "blobs")); err != nil {
@@ -928,6 +942,7 @@ func start(c config) (*service, error) {
 		}
 		bs.Clean(time.Hour)
 		blobSweep = jobs.NewSweeper(q, bs, nil) // logs once the log is open
+		clk.step("blobs")
 		// Runners' model calls get their credential here: an API key set
 		// in Settings, or else from this process's environment by its
 		// variable's name, or the person's own subscription, connected
@@ -991,6 +1006,7 @@ func start(c config) (*service, error) {
 			return nil, err
 		}
 		runnerJobs = js
+		clk.step("jobs")
 	}
 	// The logs are opened after the store, which refuses a second service on
 	// this folder, so two services never write one log.
@@ -1012,6 +1028,8 @@ func start(c config) (*service, error) {
 		closeQ()
 		return nil, fmt.Errorf("the service log could not be opened: %w", err)
 	}
+	clk.step("logs")
+	clk.to(svcLog.Printf)
 	if blobSweep != nil {
 		blobSweep.Logf = svcLog.Printf
 	}
@@ -1022,6 +1040,7 @@ func start(c config) (*service, error) {
 		// Each settings change waits in settings.db until the record has
 		// its event; those from before this start go now.
 		sdb.SetSink(api.RecordSettings(st), svcLog.Printf)
+		clk.step("settings_record")
 	}
 	if runnerJobs != nil {
 		runnerJobs.Logf = svcLog.Printf
@@ -1037,6 +1056,7 @@ func start(c config) (*service, error) {
 		closeQ()
 		return nil, listenError(c.listen, err)
 	}
+	clk.step("listen")
 	addr := ln.Addr().String()
 	_, port, _ := net.SplitHostPort(addr)
 	if c.getenv == nil {
@@ -1178,6 +1198,7 @@ func start(c config) (*service, error) {
 			return nil, err
 		}
 	}
+	clk.step("engine")
 	// The tool registry's overlay lives with the other control-plane files:
 	// the added and removed tools, never the built-in ones. A runner serves
 	// the built-in tools from code and keeps no overlay.
@@ -1215,6 +1236,7 @@ func start(c config) (*service, error) {
 		closeQ()
 		return nil, err
 	}
+	clk.step("api")
 	// Control's record serves search (GET /api/v0/sessions/{id}/search): its
 	// index fills in the background, and the store stops it on Close.
 	if c.mode != modeRunner {
@@ -1407,6 +1429,7 @@ func start(c config) (*service, error) {
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0),
 	}
+	clk.step("gateways")
 	svcLog.Printf("service.start mode=%s listen=%s pid=%d", c.modeName(), addr, os.Getpid())
 	// While control was not running no runner could heartbeat: every attempt
 	// gets a lease from now (control alone decides an attempt's end,
@@ -1422,13 +1445,19 @@ func start(c config) (*service, error) {
 		// And while it runs: a machine that sleeps, or a control that stalls,
 		// is control away too.
 		q.ExtendLeasesWhenAway(jobs.Lease)
+		clk.step("leases")
 	}
 	go func() { s.done <- s.srv.Serve(ln) }()
 	if q != nil {
 		// The session list's first fold reads the whole record (0.3 s at
 		// 41,000 events); made now, the cockpit's first list after a start
 		// reads from it like every later one (store/snapshotfold.go).
-		go func() { _, _ = st.Snapshot() }()
+		go func() {
+			t := time.Now()
+			if _, err := st.Snapshot(); err == nil {
+				svcLog.Printf("startup.first_fold ms=%d", time.Since(t).Milliseconds())
+			}
+		}()
 		// A delivered result names the saved agent that did the work.
 		name := func(id string) string {
 			if saved == nil {
@@ -1455,6 +1484,8 @@ func start(c config) (*service, error) {
 		s.stop()
 		return nil, err
 	}
+	clk.step("runner")
+	clk.done()
 	return s, nil
 }
 
