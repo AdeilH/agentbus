@@ -287,8 +287,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	}
 	defer removeAddress(home, recorded)
 	// agentbus open's socket (opensock.go): stopped with the service.
+	packed := cockpit.Packed()
 	if c.mode != modeRunner {
-		if say := svc.listenOpen(home, kernelPeerUID); say != "" {
+		if say := svc.listenOpen(home, kernelPeerUID, packed); say != "" {
 			own.Printf("%s", say)
 		}
 	}
@@ -314,7 +315,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	}
 	switch {
 	case c.mode == modeRunner:
-	case !cockpit.Packed():
+	case !packed:
 		// No cockpit to sign in to: no code is made.
 		fmt.Fprintf(stdout, "\n%s\n\n", notPackedLine(svc.addr))
 	default:
