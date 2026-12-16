@@ -137,9 +137,13 @@ type Info struct {
 	// reads it. A Copy or Sandbox turn's wall lets every turn write each
 	// harness's State, whatever its agent (a Claude turn may run codex
 	// exec), and nothing else of the person's (wall.Spec.State). A last
-	// part may hold "*" (Codex's state_*.sqlite*); on Linux that part
-	// matches only names there when the turn starts. Measured per version
-	// in the harness's file, with every other home write refused.
+	// part may hold "*" (Codex's logs_*.sqlite*); on Linux that part
+	// matches only regular files there when the turn starts. A pattern
+	// names files only: a turn may rename a name it matches, so it must
+	// match no folder a harness reads, and no Expected path of any harness
+	// (TestExpectedIsNotState; Codex's .tmp*, its plugins' staging folder,
+	// was one until 2026-12-16). Measured per version in the harness's
+	// file, with every other home write refused.
 	State []StateDir
 	// Expected are the paths of the person's the harness writes as it runs
 	// that a wall refuses on purpose (its config, code, or files a copy of
