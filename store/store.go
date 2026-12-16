@@ -130,6 +130,9 @@ type Store struct {
 	// (prune.go, SweepPieces). Nil while no sweep runs.
 	sweepMu   sync.Mutex
 	sweepSeen map[string]bool
+	// lacksQuery, when set, is told of each query Lacks runs and its
+	// arguments: a test's hook, to count them and read their plans.
+	lacksQuery func(query string, args []any)
 	// sweepRead, when set, is told when a sweep has read what the calls
 	// name, before it deletes anything: a test's hook, to keep a call then.
 	sweepRead func()

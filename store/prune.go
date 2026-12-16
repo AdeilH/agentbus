@@ -14,6 +14,7 @@ package store
 // the copy-and-swap tool's work in a maintenance window, never a runner's.
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -210,9 +211,14 @@ func (s *Store) holdingFrom(evs []turnRow, claimed []string) (TurnHolding, error
 // Lacking is what control does not hold of a turn a runner holds: event ids,
 // and the exchanges whose request or reply it lacks.
 type Lacking struct {
-	Events  []string `json:"events,omitempty"`
-	Calls   []string `json:"calls,omitempty"`
-	Replies []string `json:"replies,omitempty"`
+	Events  []string `json:"events,omitempty" doc:"The ids of the events control does not hold."`
+	Calls   []string `json:"calls,omitempty" doc:"The calls whose request control does not keep."`
+	Replies []string `json:"replies,omitempty" doc:"The calls whose reply control does not keep."`
+	// Checked is how many names the check answered: the holding's events,
+	// calls and replies. A runner reads a reply as an answer only when it
+	// names every name asked, so nothing lacking is said by a count, never
+	// by an absence (Fable t_03cdf0d2af69f571 P2).
+	Checked int `json:"checked" doc:"How many of the events, calls and replies asked were checked: all of them in every answer."`
 }
 
 // Empty says nothing is lacking.
@@ -225,7 +231,71 @@ func (l Lacking) Empty() bool { return len(l.Events)+len(l.Calls)+len(l.Replies)
 // recorded it under ids of its own (jobs/relay.go). A call's request or reply
 // is held when the store keeps that exchange's.
 func (s *Store) Lacks(session, turn string, h TurnHolding) (Lacking, error) {
+	return s.LacksContext(context.Background(), session, turn, h)
+}
+
+// The queries of Lacks. Each searches an index, and none is run once per
+// event: the old count, one condition with an OR of the turn and its run's
+// probes, read a call's events of the whole session for each event it could
+// not find by id (2026-12-16). The turn and its probes (the session's events
+// of no turn, whose run is read from each probe's JSON) are two branches, so
+// lacksCounts reads the session's events of no turn once per ask. The
+// probes' branch reads nothing for an empty turn, which the first branch
+// reads whole.
+const (
+	// lacksUnfound: the places, in a JSON list of event ids, of the ids the
+	// turn and its run's probes hold no event of. It looks each id up in
+	// events_id, so an ask costs its own ids, never the whole turn's.
+	lacksUnfound = `SELECT j.key FROM json_each(?3) j
+		WHERE NOT EXISTS(SELECT 1 FROM events WHERE session = ?1 AND turn = ?2 AND json_extract(data, '$.id') = j.value)
+		AND NOT EXISTS(SELECT 1 FROM events WHERE session = ?1 AND turn = '' AND ?2 <> '' AND json_extract(data, '$.id') = j.value AND json_extract(data, '$.run') = ?2)
+		ORDER BY j.key`
+	// lacksCounts: how many events of each kind and call the turn and its
+	// run's probes hold.
+	lacksCounts = `SELECT kind, json_extract(data, '$.exchange'), COUNT(*) FROM events WHERE session = ?1 AND turn = ?2 GROUP BY 1, 2
+		UNION ALL SELECT kind, json_extract(data, '$.exchange'), COUNT(*) FROM events WHERE session = ?1 AND turn = '' AND ?2 <> '' AND json_extract(data, '$.run') = ?2 GROUP BY 1, 2`
+	// lacksCalls and lacksReplies: the exchanges of a JSON list, in its
+	// order, whose request (in the session) or reply the store does not keep.
+	lacksCalls   = `SELECT j.value FROM json_each(?1) j WHERE NOT EXISTS(SELECT 1 FROM calls WHERE calls.exchange = j.value AND calls.session = ?2) ORDER BY j.key`
+	lacksReplies = `SELECT j.value FROM json_each(?1) j WHERE NOT EXISTS(SELECT 1 FROM replies WHERE replies.exchange = j.value) ORDER BY j.key`
+)
+
+// LacksContext is Lacks, stopped when ctx ends: control does no work for a
+// runner that stopped waiting. It asks the store a fixed number of queries,
+// whatever the size of the holding: it looks the ask's event ids up in one
+// query, and counts the turn's events by kind and call in one more only when
+// some event's id is not found, then answers each event from those (a query per event took 10 to 23 s for a large turn, 2026-12-16).
+func (s *Store) LacksContext(ctx context.Context, session, turn string, h TurnHolding) (Lacking, error) {
 	var out Lacking
+	query := func(q string, args ...any) (*sql.Rows, error) {
+		if s.lacksQuery != nil {
+			s.lacksQuery(q, args)
+		}
+		rows, err := s.r.QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, fmt.Errorf("store: read a turn: %w", err)
+		}
+		return rows, nil
+	}
+	// read runs q and hands each row to scan. A value of json_extract is
+	// taken only as text: an id or exchange stored as a number never equals
+	// the string a runner names, as it did not in the query per event.
+	read := func(scan func(*sql.Rows) error, q string, args ...any) error {
+		rows, err := query(q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			if err := scan(rows); err != nil {
+				return fmt.Errorf("store: read a turn: %w", err)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("store: read a turn: %w", err)
+		}
+		return nil
+	}
 	// The fallback by kind and call holds only as many events as control has
 	// of that kind and call: a call with two events of one kind, one of them
 	// never sent, is not read as held whole (Fable t_359b32b5ad4e4b46 P2).
@@ -245,47 +315,82 @@ func (s *Store) Lacks(session, turn string, h TurnHolding) (Lacking, error) {
 	for k, n := range inAsk {
 		wants[k] = max(wants[k], n)
 	}
-	for _, e := range h.Events {
-		var n int
-		err := s.r.QueryRow(`SELECT EXISTS(SELECT 1 FROM events WHERE session = ?1 AND turn = ?2 AND json_extract(data, '$.id') = ?3)
-			OR EXISTS(SELECT 1 FROM events WHERE session = ?1 AND turn = '' AND json_extract(data, '$.id') = ?3 AND json_extract(data, '$.run') = ?2)`,
-			session, turn, e.ID).Scan(&n)
+	if len(h.Events) > 0 {
+		list := make([]string, len(h.Events))
+		for i, e := range h.Events {
+			list[i] = e.ID
+		}
+		b, err := json.Marshal(list)
 		if err != nil {
 			return out, fmt.Errorf("store: read a turn: %w", err)
 		}
-		if n == 0 && e.Exchange != "" {
-			var have int
-			err = s.r.QueryRow(`SELECT COUNT(*) FROM events WHERE session = ?1 AND kind = ?2 AND json_extract(data, '$.exchange') = ?3
-				AND (turn = ?4 OR (turn = '' AND json_extract(data, '$.run') = ?4))`, session, e.Kind, e.Exchange, turn).Scan(&have)
-			if err != nil {
-				return out, fmt.Errorf("store: read a turn: %w", err)
+		var unfound []HeldEvent
+		countsWanted := false
+		if err := read(func(rows *sql.Rows) error {
+			var i int
+			if err := rows.Scan(&i); err != nil {
+				return err
 			}
-			if have >= wants[kx{e.Kind, e.Exchange}] {
-				n = 1
+			if i < 0 || i >= len(h.Events) {
+				return errors.New("a place out of the list")
+			}
+			unfound = append(unfound, h.Events[i])
+			countsWanted = countsWanted || h.Events[i].Exchange != ""
+			return nil
+		}, lacksUnfound, session, turn, string(b)); err != nil {
+			return out, err
+		}
+		have := map[kx]int{}
+		if countsWanted {
+			if err := read(func(rows *sql.Rows) error {
+				var kind string
+				var x any
+				var n int
+				if err := rows.Scan(&kind, &x, &n); err != nil {
+					return err
+				}
+				if v, ok := x.(string); ok {
+					have[kx{kind, v}] += n
+				}
+				return nil
+			}, lacksCounts, session, turn); err != nil {
+				return out, err
 			}
 		}
-		if n == 0 {
+		for _, e := range unfound {
+			if e.Exchange != "" && have[kx{e.Kind, e.Exchange}] >= wants[kx{e.Kind, e.Exchange}] {
+				continue
+			}
 			out.Events = append(out.Events, e.ID)
 		}
 	}
-	for _, x := range h.Calls {
-		var n int
-		if err := s.r.QueryRow(`SELECT EXISTS(SELECT 1 FROM calls WHERE exchange = ? AND session = ?)`, x, session).Scan(&n); err != nil {
-			return out, fmt.Errorf("store: read a turn: %w", err)
+	missing := func(q string, list []string, args ...any) ([]string, error) {
+		if len(list) == 0 {
+			return nil, nil
 		}
-		if n == 0 {
-			out.Calls = append(out.Calls, x)
+		b, err := json.Marshal(list)
+		if err != nil {
+			return nil, fmt.Errorf("store: read a turn: %w", err)
 		}
+		var lack []string
+		err = read(func(rows *sql.Rows) error {
+			var x string
+			if err := rows.Scan(&x); err != nil {
+				return err
+			}
+			lack = append(lack, x)
+			return nil
+		}, q, append([]any{string(b)}, args...)...)
+		return lack, err
 	}
-	for _, x := range h.Replies {
-		var n int
-		if err := s.r.QueryRow(`SELECT EXISTS(SELECT 1 FROM replies WHERE exchange = ?)`, x).Scan(&n); err != nil {
-			return out, fmt.Errorf("store: read a turn: %w", err)
-		}
-		if n == 0 {
-			out.Replies = append(out.Replies, x)
-		}
+	var err error
+	if out.Calls, err = missing(lacksCalls, h.Calls, session); err != nil {
+		return Lacking{}, err
 	}
+	if out.Replies, err = missing(lacksReplies, h.Replies); err != nil {
+		return Lacking{}, err
+	}
+	out.Checked = len(h.Events) + len(h.Calls) + len(h.Replies)
 	return out, nil
 }
 
