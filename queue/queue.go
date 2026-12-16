@@ -2488,6 +2488,11 @@ func revokedJob(tx *sql.Tx, team, id string, now time.Time) (bool, error) {
 		Cancelled, ReasonRevoked, nanos(now), nanos(now), id); err != nil {
 		return false, fmt.Errorf("queue: write job: %w", err)
 	}
+	// It ended with no finish: an apply, discard, update or close has its
+	// outcome marked due (lost.go). markOutcomeDue passes over other kinds.
+	if err := markOutcomeDue(tx, id); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
@@ -3526,7 +3531,13 @@ func cancelTx(tx *sql.Tx, team, id string, now int64) error {
 		if held {
 			return ErrClaimed
 		}
-		_, err = tx.Exec(`UPDATE jobs SET state = ?, cancel = 1, updated = ?, ended = ? WHERE id = ?`, Cancelled, now, now, id)
+		if _, err := tx.Exec(`UPDATE jobs SET state = ?, cancel = 1, updated = ?, ended = ? WHERE id = ?`, Cancelled, now, now, id); err != nil {
+			return fmt.Errorf("queue: write job: %w", err)
+		}
+		// It ended with no finish: an apply, discard, update or close has
+		// its outcome marked due (lost.go). markOutcomeDue passes over
+		// other kinds.
+		return markOutcomeDue(tx, id)
 	case Taken, Running:
 		_, err = tx.Exec(`UPDATE jobs SET cancel = 1, updated = ? WHERE id = ?`, now, id)
 	}

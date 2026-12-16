@@ -1904,7 +1904,6 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 		"PUT /api/v0/settings/permissions":   {path: "/api/v0/settings/permissions", body: `{}`, hdrs: map[string]string{"If-Match": "*"}},
 		"PATCH /api/v0/settings/permissions": {path: "/api/v0/settings/permissions", body: `{}`, hdrs: map[string]string{"If-Match": "*"}},
 		"PUT /api/v0/settings/instructions":  {path: "/api/v0/settings/instructions", body: `{"text":"new instructions"}`, hdrs: map[string]string{"If-Match": "*"}},
-		"DELETE /api/v0/subscriptions/{id}":  {path: "/api/v0/subscriptions/claude"},
 		"POST /api/v0/keys":                  {path: "/api/v0/keys", body: `{"name":"created-live"}`},
 		"DELETE /api/v0/keys/{id}":           {path: "/api/v0/keys/" + spareKey.ID},
 		"POST /api/v0/updates":               {path: "/api/v0/updates", turnToken: true},

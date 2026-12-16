@@ -215,7 +215,7 @@ type Info struct {
 	KeychainOnly bool
 	// Leftover is the folder, in control's subscriptions folder, that a
 	// Connect before 0.6.11 kept as the tool's home there (agy's): no turn
-	// edits it, and AgentBus leaves it for the person to remove. Empty: none.
+	// edits it, and AgentBus never removes it. Empty: none.
 	Leftover string
 	// APIKey is the vendor's API key its access "api" uses: set once in
 	// Settings, kept on control, and added by control's relay to the
