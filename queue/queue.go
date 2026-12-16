@@ -1239,6 +1239,7 @@ func Open(path string, now func() time.Time, owner ids.OwnerID) (*Queue, error) 
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "synchronous(FULL)")
 	q.Add("_pragma", "foreign_keys(1)")
 	// A transaction takes the write lock as it begins, waiting for it as the
 	// busy timeout says. One that read first and wrote later met another
