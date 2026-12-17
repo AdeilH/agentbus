@@ -28,7 +28,7 @@ type FolderCheckInput struct {
 type FolderCheckResult struct {
 	FolderRef string   `json:"folder_ref,omitempty" doc:"For one typed folder: its reference, to name as folder_ref with machine."`
 	Refs      []string `json:"folder_refs,omitempty" doc:"For several typed folders (a workspace's): each one's reference, in the order they were typed."`
-	Workspace string   `json:"workspace,omitempty" doc:"When the check came from POST /api/v0/workspaces: the workspace it makes once every folder is registered, named from the start. GET /api/v0/workspaces/{id} answers 404 until then, and stays 404 when the check is refused."`
+	Workspace string   `json:"workspace,omitempty" doc:"When the check came from POST /api/v0/workspaces: the workspace it makes once every folder is registered, named from the start. GET /api/v0/workspaces/{id} answers 404 until then, naming this check, and stays 404 when the check is refused, saying why."`
 }
 
 // FolderListInput is folder.list's input.

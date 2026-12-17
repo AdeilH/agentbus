@@ -498,18 +498,25 @@ func withMaker(parts []string, o *event.Origin) []string {
 	return append(parts, "maker", o.Session)
 }
 
-// getWorkspace serves GET /api/v0/workspaces/{id}.
+// getWorkspace serves GET /api/v0/workspaces/{id}. A workspace still being
+// made is 404, as before it is made, but says so and names its folder check,
+// the state to wait on; one whose check was refused says why.
 func (a *API) getWorkspace(w http.ResponseWriter, _ *http.Request, id string) {
-	ws, found, err := a.cfg.Store.Workspace(ids.WorkspaceID(id))
-	if err != nil {
+	ws, check, refused, found, err := a.workspaceOrPending(ids.WorkspaceID(id))
+	switch {
+	case err != nil:
 		a.internal(w)
-		return
-	}
-	if !found {
+	case !found:
 		writeError(w, http.StatusNotFound, "no such workspace")
-		return
+	case check == "":
+		writeJSON(w, http.StatusOK, ws)
+	case refused == queue.AwaitsGone:
+		writeError(w, http.StatusNotFound, refused)
+	case refused != "":
+		writeError(w, http.StatusNotFound, "this workspace was not made: its folder check "+check+" was refused: "+refused)
+	default:
+		writeError(w, http.StatusNotFound, "this workspace is still being made: its folder check "+check+" runs; GET /api/v0/machine-actions/"+check+" says when it is done")
 	}
-	writeJSON(w, http.StatusOK, ws)
 }
 
 // maxOutcomeID bounds the event query of GET /api/v0/workspaces/{id}/outcome.

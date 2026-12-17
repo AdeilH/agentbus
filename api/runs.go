@@ -237,6 +237,14 @@ func (a *API) run(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Whoever asks hears (reportToAsker): the on is made before the turn is
+	// queued, so a turn that ends at once is not missed.
+	if err := a.reportToAsker(body.Session, who); writeRevoked(w, err) {
+		return
+	} else if err != nil {
+		a.internal(w)
+		return
+	}
 	// Never refused for a busy session: the job waits behind the session's turns
 	// that have not ended, as a delivered result does.
 	job, created, err := a.cfg.Queue.CreateTurnLinked(queue.DefaultTeam, body.IdempotencyKey, spec, links, queueLimits(who.rules), nil)
