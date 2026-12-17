@@ -230,13 +230,13 @@ func (x *xproc) startRunner(server, name string, folders ...string) *exec.Cmd {
 	signInRunner(t, x.base, x.tok, home, name)
 	t.Cleanup(func() {
 		if t.Failed() {
-			b, _ := os.ReadFile(filepath.Join(home, "logs", "service.log"))
+			b, _ := os.ReadFile(filepath.Join(stateOf(home), "logs", "service.log"))
 			t.Logf("runner %s service.log:\n%s", name, b)
 		}
 	})
 	bin := fakeAgentDir(t)
 	env := append(ownEnv(t).Environ(),
-		"AGENTBUS_HOME="+home,
+		runnerFolderEnv(home),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"ABTEST_FAKE_AGENT=1",
 		// The runner's own environment must not send an agent elsewhere.

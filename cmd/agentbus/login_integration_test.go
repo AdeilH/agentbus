@@ -41,7 +41,7 @@ func TestLoginApproved(t *testing.T) {
 	if len(pend) != 1 || pend[0].Name != "box" || pend[0].Caps == nil || pend[0].Caps.OS != "linux" {
 		t.Fatalf("pending: %+v", pend)
 	}
-	if signedIn(home) {
+	if signedIn(stateOf(home)) {
 		t.Fatal("an identity was saved before approval")
 	}
 	rn, err := js.ApproveLogin(pend[0].ID, code)
@@ -51,19 +51,19 @@ func TestLoginApproved(t *testing.T) {
 	if c := testwait.Recv(t, "login to see the approval", done); c != 0 {
 		t.Fatalf("exit %d: %s", c, errb.String())
 	}
-	if !signedIn(home) {
+	if !signedIn(stateOf(home)) {
 		t.Fatal("no identity saved")
 	}
-	info, _ := os.Stat(filepath.Join(home, runnerState))
+	info, _ := os.Stat(filepath.Join(stateOf(home), runnerState))
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("runner.json mode %v", info.Mode().Perm())
 	}
 	if !strings.Contains(out.String(), rn.ID) ||
-		!strings.Contains(out.String(), "Start the runner with: AGENTBUS_HOME="+home+" /opt/agentbus/agentbus runner -server "+srv.URL+" -name box -folder /srv/app\n") {
+		!strings.Contains(out.String(), "Start the runner with: AGENTBUS_RUNNER_HOME="+home+" /opt/agentbus/agentbus runner -server "+srv.URL+" -name box -folder /srv/app\n") {
 		t.Fatalf("out: %s", out.String())
 	}
 	// The saved token is the runner's: control takes its heartbeat.
-	b, _ := os.ReadFile(filepath.Join(home, runnerState))
+	b, _ := os.ReadFile(filepath.Join(stateOf(home), runnerState))
 	tok := regexp.MustCompile(`"token":"([^"]+)"`).FindSubmatch(b)
 	req, _ := http.NewRequest("POST", srv.URL+"/api/v0/runner/heartbeat", strings.NewReader(`{"capacity":1}`))
 	req.Header.Set("Authorization", "Bearer "+string(tok[1]))
@@ -92,7 +92,7 @@ func TestLoginRefused(t *testing.T) {
 	if c := <-done; c != 1 || !strings.Contains(errb.String(), "refused") {
 		t.Fatalf("exit %d: %s", c, errb.String())
 	}
-	if signedIn(home) {
+	if signedIn(stateOf(home)) {
 		t.Fatal("an identity was saved")
 	}
 }
@@ -132,7 +132,7 @@ func TestLoginReplacesIdentity(t *testing.T) {
 	if c, o := login(nil, true); c != 0 {
 		t.Fatalf("first: %d %s", c, o)
 	}
-	statePath := filepath.Join(home, runnerState)
+	statePath := filepath.Join(stateOf(home), runnerState)
 	before, _ := os.ReadFile(statePath)
 	oldID := runner.SavedID(statePath)
 	oldTok := regexp.MustCompile(`"token":"([^"]+)"`).FindSubmatch(before)
@@ -214,13 +214,13 @@ func TestLoginOneAtATime(t *testing.T) {
 	if c := <-done1; c != 0 {
 		t.Fatalf("first: %d %s", c, err1.String())
 	}
-	if id := runner.SavedID(filepath.Join(dir, "data", runnerState)); id != first.ID {
+	if id := runner.SavedID(filepath.Join(stateOf(filepath.Join(dir, "data")), runnerState)); id != first.ID {
 		t.Fatalf("saved %q, want %q", id, first.ID)
 	}
-	if !strings.Contains(out1.String(), "AGENTBUS_HOME="+filepath.Join(dir, "data")) {
+	if !strings.Contains(out1.String(), "AGENTBUS_RUNNER_HOME="+filepath.Join(dir, "data")) {
 		t.Fatalf("the data folder is not whole in the command: %s", out1.String())
 	}
-	left, _ := filepath.Glob(filepath.Join(dir, "data", "*.tmp"))
+	left, _ := filepath.Glob(filepath.Join(stateOf(filepath.Join(dir, "data")), "*.tmp"))
 	if len(left) != 0 {
 		t.Fatalf("left behind: %v", left)
 	}
@@ -256,7 +256,7 @@ func TestLoginPutsTheOldIdentityBack(t *testing.T) {
 	if c, o := login(testDeps(srv, context.Background())); c != 0 {
 		t.Fatalf("first: %d %s", c, o)
 	}
-	statePath := filepath.Join(home, runnerState)
+	statePath := filepath.Join(stateOf(home), runnerState)
 	before, _ := os.ReadFile(statePath)
 	failing := testDeps(srv, context.Background())
 	failing.save = func(string, queue.Runner, string, int64, int64) error { return errors.New("disk full") }

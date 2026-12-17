@@ -69,8 +69,6 @@ func waitCode(t *testing.T, out *syncBuf) string {
 func TestLoginRefusesLines(t *testing.T) {
 	t.Parallel()
 	srv, _, q := loginControl(t)
-	control := t.TempDir()
-	os.WriteFile(filepath.Join(control, "jobs.db"), nil, 0o600)
 	for _, c := range []struct {
 		args []string
 		home string
@@ -81,7 +79,6 @@ func TestLoginRefusesLines(t *testing.T) {
 		{[]string{"ftp://x"}, t.TempDir(), "-server must be the server's URL"},
 		{[]string{srv.URL, "-server", "http://y"}, t.TempDir(), "first argument"},
 		{[]string{srv.URL, "-enroll-token-file", "/x"}, t.TempDir(), "needs none"},
-		{[]string{srv.URL}, control, "a control's data folder"},
 	} {
 		var b bytes.Buffer
 		if code := runLogin(c.args, c.home, &b, &b, testDeps(srv, context.Background())); code == 0 ||
@@ -109,9 +106,10 @@ func (l *tokenLog) RoundTrip(r *http.Request) (*http.Response, error) {
 	return l.next.RoundTrip(r)
 }
 
-// signInRunner signs a machine with data folder home in to the control at
+// signInRunner signs a machine with runner folder home in to the control at
 // base, as agentbus login and the person on the Runners page do together:
-// the sign-in, its approval with the main token, and the identity saved.
+// the sign-in, its approval with the main token, and the identity saved in
+// home's state folder.
 func signInRunner(t *testing.T, base, mainToken, home, name string) {
 	t.Helper()
 	send := func(method, path, tok string, body, out any) {
@@ -150,21 +148,20 @@ func signInRunner(t *testing.T, base, mainToken, home, name string) {
 	if st.State != queue.LoginApproved || st.Runner == nil {
 		t.Fatalf("sign-in of %s: %+v", name, st)
 	}
-	if err := os.MkdirAll(home, 0o700); err != nil {
+	if err := os.MkdirAll(stateOf(home), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := runner.SaveIdentity(filepath.Join(home, runnerState), *st.Runner, started.Token, st.Heartbeat, st.Lease); err != nil {
+	if err := runner.SaveIdentity(filepath.Join(stateOf(home), runnerState), *st.Runner, started.Token, st.Heartbeat, st.Lease); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // agentbus join is the documented name (0.6.11) and agentbus login its name
 // before: both run the same command, with the same answers. Each line here
-// stops before anything is sent: no address, or a control's data folder.
+// stops before anything is sent: no address, or a runner folder that is not
+// an absolute path.
 func TestJoinAndLoginAreOne(t *testing.T) {
 	t.Parallel()
-	control := t.TempDir()
-	os.WriteFile(filepath.Join(control, "jobs.db"), nil, 0o600)
 	for _, c := range []struct {
 		args []string
 		home string
@@ -172,12 +169,12 @@ func TestJoinAndLoginAreOne(t *testing.T) {
 		want string
 	}{
 		{nil, t.TempDir(), 2, "agentbus join needs control's address, such as agentbus join http://"},
-		{[]string{"http://127.0.0.1:1"}, control, 1, "agentbus join: " + control + " is a control's data folder"},
+		{[]string{"http://127.0.0.1:1"}, "runner", 1, "AGENTBUS_RUNNER_HOME must be an absolute path"},
 	} {
 		var got []string
 		for _, name := range []string{"join", "login"} {
 			env := func(k string) string {
-				if k == "AGENTBUS_HOME" {
+				if k == runnerHomeEnv {
 					return c.home
 				}
 				return ""
