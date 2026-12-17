@@ -57,6 +57,14 @@ func TestMain(m *testing.M) {
 	if os.Getenv("RUNNER_FAKE_AGENT") == "1" {
 		fakeAgent()
 	}
+	// A harness program for the probe's test, and what it leaves running
+	// (probe_integration_test.go).
+	if f := os.Getenv(fakeProbeEnv); f != "" {
+		fakeProbe(f)
+	}
+	if how := os.Getenv(fakeProbeLeftEnv); how != "" {
+		fakeProbeLeft(how)
+	}
 	os.Exit(m.Run())
 }
 

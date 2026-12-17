@@ -131,7 +131,7 @@ type sweepRunner struct {
 func (x *xproc) startSweepRunner(t *testing.T, home, folder string) *sweepRunner {
 	t.Helper()
 	env := append(ownEnv(t).Environ(), "AGENTBUS_HOME="+home,
-		"PATH="+fakeAgentDir(t)+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+fakeAgentDir(t)+string(os.PathListSeparator)+ownEnv(t).Getenv("PATH"),
 		"ABTEST_FAKE_AGENT=1", "ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=", "CODEX_HOME="+t.TempDir())
 	env = append(env, x.agentEnv...)
 	cmd := exec.Command(x.bin, "runner", "-server", x.base, "-name", "far", "-folder", folder, "-replay=false")

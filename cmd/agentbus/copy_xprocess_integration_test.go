@@ -36,7 +36,7 @@ func (x *xproc) startCopyRunner(t *testing.T, name, folder string) *copyRunner {
 	home := t.TempDir()
 	signInRunner(t, x.base, x.tok, home, name)
 	env := append(ownEnv(t).Environ(), "AGENTBUS_HOME="+home,
-		"PATH="+fakeAgentDir(t)+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+fakeAgentDir(t)+string(os.PathListSeparator)+ownEnv(t).Getenv("PATH"),
 		"ABTEST_FAKE_AGENT=1", "ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=", "CODEX_HOME="+t.TempDir())
 	env = append(env, x.agentEnv...)
 	cmd := exec.Command(x.bin, "runner", "-server", x.base, "-name", name, "-folder", folder, "-replay=false")

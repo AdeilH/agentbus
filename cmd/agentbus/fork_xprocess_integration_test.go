@@ -38,7 +38,7 @@ func TestXProcWorkspaceFromACopy(t *testing.T) {
 	signInRunner(t, x.base, x.tok, runnerHome, "far")
 	fakeDir := fakeAgentDir(t)
 	runnerEnv := append(ownEnv(t).Environ(), "AGENTBUS_HOME="+runnerHome,
-		"PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PATH="+fakeDir+string(os.PathListSeparator)+ownEnv(t).Getenv("PATH"),
 		"ABTEST_FAKE_AGENT=1", "ANTHROPIC_BASE_URL=", "OPENAI_BASE_URL=", "CODEX_HOME="+t.TempDir(),
 		// The copy backend on every machine: the test edits the source's copy
 		// from outside the runner, which an overlay's mount (Linux) would not

@@ -104,7 +104,7 @@ func startProc(t *testing.T, bin, home, standInDir string, args ...string) *proc
 		}
 		env = append(env, kv)
 	}
-	p.cmd.Env = append(env, "PATH="+standInDir+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENTBUS_HOME="+home)
+	p.cmd.Env = append(env, "PATH="+standInDir+string(os.PathListSeparator)+ownEnv(t).Getenv("PATH"), "AGENTBUS_HOME="+home)
 	// A process group of its own, and its stacks in the log when the test
 	// fails or the run nears its -timeout (testchild).
 	testchild.Prepare(p.cmd)

@@ -1668,8 +1668,8 @@ func (e *Engine) start(t turn) (*Turn, error) {
 			grace = max(0, time.Until(killAt))
 		}
 		tree.end(grace)
-		if n := stopTagged(t.id, grace); n > 0 {
-			e.cfg.Logf("run.sweep session=%s turn=%s stopped=%d", t.session, t.id, n)
+		if st := stopTagged(t.id, grace); st.Signalled > 0 {
+			e.cfg.Logf("run.sweep session=%s turn=%s stopped=%d left=%d", t.session, t.id, st.Signalled, st.Left)
 		}
 		// A process the child left behind can keep its output open; the
 		// output is given up on that long after the child exits.
