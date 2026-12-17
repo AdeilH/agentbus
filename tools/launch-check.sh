@@ -391,7 +391,7 @@ step_sandbox() {
   run_turn "$author" "$p" || return 1
   api GET "/api/v0/turns/$turn/changes"
   case "$resp" in *'"allowed.txt"'*) ;; *) why="Sandbox turn $turn wrote no allowed.txt under rules that allow edits"; return 1 ;; esac
-  api PATCH /api/v0/settings/permissions '{"forbid":["tool:subagent","tool:edit"]}'
+  api PATCH /api/v0/settings/permissions '{"forbid":["tool:edit"]}'
   [ "$code" = 200 ] || { why="forbidding tool:edit answered $code: $resp"; return 1; }
   new_session sandbox || return 1
   # A real agent is asked for its edit tool by name: the shell is a second
