@@ -41,9 +41,8 @@ func fakeProbe(pids string) {
 }
 
 // leave starts the test binary as fakeProbeLeftEnv how, in a session of its
-// own, waits until it handles SIGTERM (it says so on a pipe), and appends its
-// pid to pids. So a stop never finds it before its handler is in place. The
-// file goes on in the environment as fakeProbePidsEnv.
+// own, appends its pid to pids, and waits until it handles SIGTERM (it says
+// so on a pipe). The file goes on in the environment as fakeProbePidsEnv.
 func leave(pids, how string) {
 	self, err := os.Executable()
 	if err != nil {
@@ -59,15 +58,19 @@ func leave(pids, how string) {
 	if err != nil || cmd.Start() != nil {
 		os.Exit(2)
 	}
-	if _, err := ready.Read(make([]byte, 1)); err != nil {
-		os.Exit(2)
-	}
+	// The pid is written as soon as the process exists. A newcomer started
+	// while the stop runs can be signalled before its handler is in place
+	// (seen on CI's Linux, run 50085221109): it then ends at once, which is
+	// still a process the stop found and ended, and the test counts it.
 	f, err := os.OpenFile(pids, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		os.Exit(2)
 	}
 	fmt.Fprintln(f, cmd.Process.Pid)
 	f.Close()
+	if _, err := ready.Read(make([]byte, 1)); err != nil {
+		os.Exit(2)
+	}
 }
 
 // fakeProbePidsEnv is the pids file, for a process a fake probe left.
