@@ -1392,6 +1392,7 @@ func start(c config) (*service, error) {
 					svcLog.Printf("settle.unconfirmed session=%s turn=%s", session, turn)
 					settled = false
 				}
+				g.EndTurn(session, turn)
 			}
 			return settled
 		})
