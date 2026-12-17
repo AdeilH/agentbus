@@ -55,6 +55,7 @@ import (
 	"github.com/staysup/agentbus/api"
 	"github.com/staysup/agentbus/blobs"
 	"github.com/staysup/agentbus/body"
+	"github.com/staysup/agentbus/brand"
 	"github.com/staysup/agentbus/connector"
 	"github.com/staysup/agentbus/cost"
 	"github.com/staysup/agentbus/credentials"
@@ -2468,8 +2469,19 @@ func route(a *api.API, v vendors, open bool) http.Handler {
 		default:
 			// The cockpit's files and pages, to any caller: they hold
 			// nothing of the person's. Never under a session's prefix,
-			// which is an agent's.
-			if v.cockpit != nil && session == "" && !strings.HasPrefix(r.URL.Path, "/s/") && v.cockpit.Serves(r) {
+			// which is an agent's. Then the brand's icons (package brand),
+			// which the docs and the plain page link: a packed cockpit's own
+			// file at the same path wins.
+			var public http.Handler
+			if session == "" && !strings.HasPrefix(r.URL.Path, "/s/") {
+				switch {
+				case v.cockpit != nil && v.cockpit.Serves(r):
+					public = v.cockpit
+				case brand.Serves(r):
+					public = brand.Handler
+				}
+			}
+			if public != nil {
 				// A page or a file takes no body. One sent anyway is
 				// refused before it is read, and its connection closed
 				// soon: the server would otherwise wait for it with no
@@ -2478,7 +2490,7 @@ func route(a *api.API, v vendors, open bool) http.Handler {
 					localError(w, "agentbus: a cockpit request takes no body", http.StatusBadRequest)
 					return
 				}
-				boundPublic(w, r, v.cockpit)
+				boundPublic(w, r, public)
 				return
 			}
 			localError(w, "agentbus: no vendor is routed for this path", http.StatusNotFound)
