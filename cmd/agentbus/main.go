@@ -347,18 +347,20 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	select {
 	case <-sig:
 		// The built-in runner and its turns go on without up (builtin.go):
-		// a Ctrl-C that reads as having stopped them has not.
-		if say := stillRunning(svc.turnsLeftRunning()); say != "" {
-			own.Print(say)
-		}
+		// a Ctrl-C that reads as having stopped them has not. Counted
+		// before the stop, which closes the queue; said after it.
+		left := svc.turnsLeftRunning()
+		svc.stop()
+		own.Print(stoppedLine(c.mode, left))
 	case <-retired:
 		own.Printf("the built-in runner retired")
+		svc.stop()
+		own.Print(stoppedLine(c.mode, 0))
 	case err := <-svc.done:
 		own.Printf("stopped: %v", err)
 		svc.stop()
 		return 1
 	}
-	svc.stop()
 	return 0
 }
 

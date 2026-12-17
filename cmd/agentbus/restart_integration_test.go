@@ -431,8 +431,8 @@ func waitEndedState(t *testing.T, x *xproc, turn string) (state, why string) {
 
 // up stopped while a turn runs says the turn is still running and how to stop
 // it: the built-in runner goes on with it, so without the line a Ctrl-C reads
-// as having stopped the agent. An up stopped with no turn running says
-// nothing of turns.
+// as having stopped the agent. An up stopped with no turn running says it
+// stopped, and nothing of turns (#482: it said nothing at all).
 func TestStopUpSaysItsTurnsStillRun(t *testing.T) {
 	t.Parallel() // its own up, runner and data folder
 	const line = "1 turn is still running: stopping agentbus up does not stop it"
@@ -440,6 +440,9 @@ func TestStopUpSaysItsTurnsStillRun(t *testing.T) {
 	f := newUpFixture(t, "ABTEST_FAKE_MARK="+ran)
 	up0, _ := f.up(t, "up0")
 	up0.stop(t)
+	if !up0.says("agentbus up stopped") {
+		t.Fatal("up stopped with no turn running and did not say it stopped")
+	}
 	if up0.says("still running") {
 		t.Fatal("up stopped with no turn running and spoke of running turns")
 	}

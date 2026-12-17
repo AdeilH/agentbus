@@ -217,17 +217,22 @@ func (s *service) superviseRunner(rc config, stop <-chan struct{}) {
 	}
 }
 
-// stillRunning is what up says when a signal stops it while n turns run: its
-// built-in runner is a process of its own and goes on with them, so the stop
-// did not stop them, and nothing else said so. Fixed wording; "" for none.
-func stillRunning(n int) string {
+// stoppedLine is the one line a service says when a signal stops it. It
+// always says it stopped, so a stop with no turn running is not silent. When
+// n turns go on in up's built-in runner, a process of its own, it says so
+// too: the stop did not stop them. Fixed wording.
+func stoppedLine(mode string, n int) string {
+	name := "agentbus " + mode
+	if mode == modeUp {
+		name = "agentbus up"
+	}
 	switch {
 	case n <= 0:
-		return ""
+		return name + " stopped"
 	case n == 1:
-		return "1 turn is still running: stopping agentbus up does not stop it. Start agentbus up again to watch or stop it"
+		return name + " stopped. 1 turn is still running: stopping agentbus up does not stop it. Start agentbus up again to watch or stop it"
 	}
-	return strconv.Itoa(n) + " turns are still running: stopping agentbus up does not stop them. Start agentbus up again to watch or stop them"
+	return name + " stopped. " + strconv.Itoa(n) + " turns are still running: stopping agentbus up does not stop them. Start agentbus up again to watch or stop them"
 }
 
 // leftRunningMax bounds the one read turnsLeftRunning makes, and
