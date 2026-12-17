@@ -17,25 +17,29 @@ import (
 // folder check (queue.FolderWait never passes), with its machine's runner
 // online. It answers the env and a workspace POST /api/v0/workspaces named
 // on a typed folder, still being checked, with its check.
-func pendingEnv(t *testing.T) (*env, FolderCheck) {
+// pendingCheck is a typed folder's check that makes a workspace: the
+// action's id, and the workspace its result names from the start.
+type pendingCheck struct{ ID, Workspace string }
+
+func pendingEnv(t *testing.T) (*env, pendingCheck) {
 	t.Helper()
 	at := time.Now()
 	e := newJobsEnvAt(t, func() time.Time { return at })
 	e.folderRef(t, t.TempDir()) // the machine's runner is online
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(`{"folder":"~/code","mode":"direct","idempotency_key":"w1"}`)))
-	var c FolderCheck
-	if resp.StatusCode != http.StatusAccepted || json.Unmarshal([]byte(raw), &c) != nil || c.Workspace == "" || c.State != CheckChecking {
+	var c MachineAction
+	if resp.StatusCode != http.StatusAccepted || json.Unmarshal([]byte(raw), &c) != nil || c.Kind != "folder.check" || actionResult[FolderCheckResult](t, c).Workspace == "" || c.State != ActionQueued {
 		t.Fatalf("POST /api/v0/workspaces: %d %s", resp.StatusCode, raw)
 	}
-	return e, c
+	return e, pendingCheck{ID: c.ID, Workspace: actionResult[FolderCheckResult](t, c).Workspace}
 }
 
 // endCheck takes check c as its machine's runner, and ends it through
 // control's finisher (which makes the workspace) with finish f.
-func endCheck(t *testing.T, e *env, c FolderCheck, f queue.Finish) {
+func endCheck(t *testing.T, e *env, c pendingCheck, f queue.Finish) {
 	t.Helper()
 	j, a, ok, _, err := e.q.Take(e.reporter, time.Minute, queue.LaneFolders)
-	if err != nil || !ok || j.ID != c.Job {
+	if err != nil || !ok || j.ID != c.ID {
 		t.Fatalf("take the check: %+v %v %v", j, ok, err)
 	}
 	if _, _, err := e.q.Start(e.reporter, a.ID, a.Number, time.Minute); err != nil {

@@ -1384,9 +1384,9 @@ func (a *API) folderDirectWorkspace(w http.ResponseWriter, r *http.Request, c *c
 }
 
 // folderPlace is the folder of a session made from one, by its reference
-// and machine. A typed folder is checked on its machine first, as POST
-// /api/v0/folders checks one, under the request's key: until it is
-// registered this answers 202 with the check, and the same request sent
+// and machine. A typed folder is checked on its machine first, as a
+// folder.check machine action checks one, under the request's key: until it
+// is registered this answers 202 with the check, and the same request sent
 // again finds it. A turn token types a folder only where its reach is the
 // whole machine. false once it has answered.
 func (a *API) folderPlace(w http.ResponseWriter, r *http.Request, c *caller, body SessionRequest) (sessionPlace, bool) {
@@ -1420,15 +1420,17 @@ func (a *API) folderPlace(w http.ResponseWriter, r *http.Request, c *caller, bod
 	if !ok {
 		return sessionPlace{}, false
 	}
-	switch chk := checkOf(job); chk.State {
-	case CheckRegistered:
-		return sessionPlace{folderRef: chk.FolderRef, machine: machine}, true
-	case CheckRefused:
-		writeError(w, http.StatusBadRequest, chk.Refused)
-	default:
-		writeJSON(w, http.StatusAccepted, chk)
+	if job.Ended == nil {
+		act, _ := a.machineActionOf(job)
+		writeJSON(w, http.StatusAccepted, act)
+		return sessionPlace{}, false
 	}
-	return sessionPlace{}, false
+	res, refused := folderCheckOutcome(job)
+	if refused != "" {
+		writeError(w, http.StatusBadRequest, refused)
+		return sessionPlace{}, false
+	}
+	return sessionPlace{folderRef: res.FolderRef, machine: machine}, true
 }
 
 // Refusals of an asked or review session. Fixed wording.
