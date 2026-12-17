@@ -32,6 +32,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/runner"
@@ -138,11 +139,27 @@ func runLogin(args []string, root string, stdout, stderr io.Writer, d loginDeps)
 		fmt.Fprintln(stdout, "Note: "+target+" is plain http: the runner's token crosses the network unencrypted. Use it only on a network you trust.")
 	}
 
+	// The machine's id, which it makes once and keeps in this data folder
+	// (folders.json): control names the machine by it from approval on, so
+	// it is listed even while its runner speaks an older protocol, and a
+	// second join here is the same machine (queue/machines.go).
+	fr, err := folders.Open(filepath.Join(home, "folders.json"))
+	if err != nil {
+		fmt.Fprintf(stderr, "agentbus join: %s/folders.json cannot be read\n", home)
+		return 1
+	}
+	caps := d.caps()
+	if caps == nil {
+		caps = &queue.Capabilities{}
+	}
+	// compat 0.6: drop connector. The runner reports the id under this key.
+	caps.Connector = fr.Machine()
+
 	ctx, cancel := d.signals(context.Background())
 	defer cancel()
 	var started jobs.LoginStarted
 	status, err := loginCall(ctx, d.http, "POST", target+"/api/v0/runner/login", "",
-		jobs.EnrollRequest{Name: name, Labels: labels, Protocol: jobs.ProtocolVersion, Capabilities: d.caps()}, &started)
+		jobs.EnrollRequest{Name: name, Labels: labels, Protocol: jobs.ProtocolVersion, Capabilities: caps}, &started)
 	switch {
 	case err != nil:
 		fmt.Fprintf(stderr, "agentbus join: %s could not be reached\n", target)
@@ -205,13 +222,12 @@ func runLogin(args []string, root string, stdout, stderr io.Writer, d loginDeps)
 		return 1
 	}
 	statePath := filepath.Join(home, runnerState)
-	oldID, kept := "", ""
+	kept := ""
 	if _, err := os.Lstat(statePath); err == nil {
-		oldID = runner.SavedID(statePath)
 		kept = statePath + ".replaced-" + time.Now().UTC().Format("20060102T150405.000000000Z")
 		if err := os.Rename(statePath, kept); err != nil {
 			fmt.Fprintf(stderr, "agentbus join: approved, but the identity already in %s could not be kept aside; nothing was changed. "+
-				"Runner %s, which this one was approved as, will take no work: remove it on the Runners page\n", statePath, st.Runner.ID)
+				"The sign-in just approved will take no work. Run agentbus join again\n", statePath)
 			return 1
 		}
 	}
@@ -229,15 +245,14 @@ func runLogin(args []string, root string, stdout, stderr io.Writer, d loginDeps)
 			back = " The identity that was there is back in place."
 		}
 		fmt.Fprintf(stderr, "agentbus join: approved, but %s could not be written.%s "+
-			"Runner %s, which this one was approved as, will take no work: remove it on the Runners page\n", statePath, back, st.Runner.ID)
+			"The sign-in just approved will take no work. Run agentbus join again\n", statePath, back)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Approved: this machine is runner %s of %s. Its credential is in %s (mode 0600).\n", st.Runner.ID, target, statePath)
+	fmt.Fprintf(stdout, "Approved: this machine is a runner of %s. Its credential is in %s (mode 0600).\n", target, statePath)
 	if kept != "" {
-		fmt.Fprintf(stdout, "The identity that was here is kept as %s.\n", kept)
-		if oldID != "" {
-			fmt.Fprintf(stdout, "The old runner %s may still be listed at control; remove it on the Runners page if so.\n", oldID)
-		}
+		// Control lists the machine once, by its machine id: the new
+		// sign-in takes its row over at its first report.
+		fmt.Fprintf(stdout, "The identity that was here is kept as %s. The machine keeps its row at control.\n", kept)
 	}
 
 	command := append([]string{d.self}, runArgs...)

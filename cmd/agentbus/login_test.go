@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/jobs"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/runner"
@@ -140,16 +141,23 @@ func signInRunner(t *testing.T, base, mainToken, home, name string) {
 			}
 		}
 	}
+	// As agentbus join does: the request names the machine's id, kept in
+	// the runner's state folder, where the runner reads it.
+	if err := os.MkdirAll(stateOf(home), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fr, err := folders.Open(filepath.Join(stateOf(home), "folders.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var started jobs.LoginStarted
-	send("POST", "/api/v0/runner/login", "", jobs.EnrollRequest{Name: name, Capacity: 1, Protocol: jobs.ProtocolVersion}, &started)
+	send("POST", "/api/v0/runner/login", "", jobs.EnrollRequest{Name: name, Capacity: 1, Protocol: jobs.ProtocolVersion,
+		Capabilities: &queue.Capabilities{Connector: fr.Machine()}}, &started)
 	send("POST", "/api/v0/runners/pending/"+started.Login+"/approve", mainToken, map[string]string{"code": started.Code}, nil)
 	var st jobs.LoginState
 	send("GET", "/api/v0/runner/login", started.Token, nil, &st)
 	if st.State != queue.LoginApproved || st.Runner == nil {
 		t.Fatalf("sign-in of %s: %+v", name, st)
-	}
-	if err := os.MkdirAll(stateOf(home), 0o700); err != nil {
-		t.Fatal(err)
 	}
 	if err := runner.SaveIdentity(filepath.Join(stateOf(home), runnerState), *st.Runner, started.Token, st.Heartbeat, st.Lease); err != nil {
 		t.Fatal(err)

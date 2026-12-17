@@ -168,7 +168,7 @@ func TestXProcOwnLoginTurnRecordedByItsRunner(t *testing.T) {
 				plans++
 				p := e.Plan
 				if p.Subscription != "claude" || p.Window != "7d" || p.UsedPercent != 42 || p.Account != wantAccount ||
-					!strings.HasPrefix(p.Runner, "run_") || p.Connection != "" || e.Turn != c.turn {
+					!strings.HasPrefix(p.Runner, "con_") || p.Connection != "" || e.Turn != c.turn {
 					t.Errorf("plan.usage %+v %+v", e, p)
 				}
 			}

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/staysup/agentbus/folders"
 	"github.com/staysup/agentbus/queue"
 	"github.com/staysup/agentbus/runner"
 	"github.com/staysup/agentbus/testwait"
@@ -58,7 +59,10 @@ func TestLoginApproved(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("runner.json mode %v", info.Mode().Perm())
 	}
-	if !strings.Contains(out.String(), rn.ID) ||
+	// It names no sign-in id: control lists the machine by its own id,
+	// which join sent from this data folder.
+	if strings.Contains(out.String(), rn.ID) || !strings.Contains(out.String(), "Approved: this machine is a runner of "+srv.URL) ||
+		rn.MachineID() == "" || readMachine(t, home) != rn.MachineID() ||
 		!strings.Contains(out.String(), "Start the runner with: AGENTBUS_RUNNER_HOME="+home+" /opt/agentbus/agentbus runner -server "+srv.URL+" -name box -folder /srv/app\n") {
 		t.Fatalf("out: %s", out.String())
 	}
@@ -99,8 +103,8 @@ func TestLoginRefused(t *testing.T) {
 
 // agentbus login on a data folder that holds a sign-in starts a new one. It
 // never sends the old token, nor shows it; once approved it keeps the old
-// file beside the new one and names the old runner. Refused, it changes
-// nothing.
+// file beside the new one, and names no runner's sign-in id: control lists
+// the machine by its own id. Refused, it changes nothing.
 func TestLoginReplacesIdentity(t *testing.T) {
 	t.Parallel()
 	srv, js, q := loginControl(t)
@@ -168,7 +172,7 @@ func TestLoginReplacesIdentity(t *testing.T) {
 	if b, _ := os.ReadFile(kept[0]); !bytes.Equal(b, before) {
 		t.Fatalf("the old identity was not kept whole: %q", b)
 	}
-	if !strings.Contains(o, "The old runner "+oldID+" may still be listed at control; remove it on the Runners page if so.") {
+	if !strings.Contains(o, "The machine keeps its row at control.") || strings.Contains(o, oldID) || strings.Contains(o, newID) {
 		t.Fatalf("out: %s", o)
 	}
 	if strings.Contains(o, string(oldTok[1])) {
@@ -270,4 +274,14 @@ func TestLoginPutsTheOldIdentityBack(t *testing.T) {
 	if kept, _ := filepath.Glob(statePath + ".replaced-*"); len(kept) != 0 {
 		t.Fatalf("left aside: %v", kept)
 	}
+}
+
+// readMachine is the machine id kept in the data folder home.
+func readMachine(t *testing.T, home string) string {
+	t.Helper()
+	fr, err := folders.Open(filepath.Join(stateOf(home), "folders.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fr.Machine()
 }

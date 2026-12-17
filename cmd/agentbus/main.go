@@ -1633,7 +1633,12 @@ func (s *service) sweep(svcLog *logfile.Log, name func(string) string) {
 					}
 					for _, r := range gone {
 						svcLog.Printf("runner.gone id=%s name=%q seen=%s", r.ID, r.Name, r.Seen.Format(time.RFC3339))
-						if _, _, err := s.store.Append(event.Event{ID: queue.NewID("evt_"), Kind: event.RunnerGone, Time: time.Now().UTC(), Runner: r.ID}); err != nil {
+						// A row that never named its machine is no machine
+						// yet (queue/machines.go): nothing to record.
+						if r.MachineID() == "" {
+							continue
+						}
+						if _, _, err := s.store.Append(event.Event{ID: queue.NewID("evt_"), Kind: event.RunnerGone, Time: time.Now().UTC(), Runner: r.MachineID()}); err != nil {
 							svcLog.Printf("store.error what=%s", event.RunnerGone)
 						}
 					}

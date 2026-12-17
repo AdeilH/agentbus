@@ -220,9 +220,15 @@ func (x *xproc) addRunnerVia(server, name string, folders ...string) {
 // startRunner is addRunnerVia that answers the runner's process, so a test
 // can stop it.
 func (x *xproc) startRunner(server, name string, folders ...string) *exec.Cmd {
+	x.t.Helper()
+	return x.startRunnerAt(server, name, x.t.TempDir(), folders...)
+}
+
+// startRunnerAt is startRunner with the runner's data folder home: a second
+// call on the same home is the same machine signing in again.
+func (x *xproc) startRunnerAt(server, name, home string, folders ...string) *exec.Cmd {
 	t := x.t
 	t.Helper()
-	home := t.TempDir()
 	if x.runnerHomes == nil {
 		x.runnerHomes = map[string]string{}
 	}
