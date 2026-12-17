@@ -809,8 +809,6 @@ type attempt struct {
 	// whole: a later update_files answer gives every other. Lost with the
 	// runner, which then gives them again: never one not shown.
 	keptShown map[string]bool
-	// hinted says the turn was given its wall's hint (Refused): once a turn.
-	hinted bool
 
 	// The workspace, once known: its folder, and for a session's first job
 	// the workspace to record. In an isolated session, space is its copy and
