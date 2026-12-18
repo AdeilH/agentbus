@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +45,16 @@ type env struct {
 	// machine's folders from its report only.
 	reporter string
 	gen      int64
+	// runs says a runner of fr's machine runs behind the API (stackEnv). It
+	// is then the one writer of the machine's report, as on every machine:
+	// a folder is registered through it (folder.check), never by a report
+	// the test writes onto its row. Two writers of one row's report lose a
+	// folder when the runner resends a body built before it (409, then the
+	// same body as a newer generation: TestFolderRefWhileTheRunnerReports).
+	runs bool
+	// away moves the queue's clock on (stackEnv), in nanoseconds: the time
+	// a machine slept, as its control sees it on waking.
+	away *atomic.Int64
 }
 
 // folderRef registers path in the env's folder registry and answers its
@@ -51,6 +62,9 @@ type env struct {
 // machine's report then lists it, as its runner's next report would.
 func (e *env) folderRef(t *testing.T, path string) (ref, connector string) {
 	t.Helper()
+	if e.runs {
+		return e.checkFolder(t, path), e.fr.Machine()
+	}
 	ref, err := e.fr.Register(path)
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +73,24 @@ func (e *env) folderRef(t *testing.T, path string) (ref, connector string) {
 		e.reportFolders(t)
 	}
 	return ref, e.fr.Machine()
+}
+
+// checkFolder registers path through the machine's own runner, as a person
+// typing a folder does (folder.check): the runner registers it and reports
+// it before the action ends, so control lists it once the action is done.
+func (e *env) checkFolder(t *testing.T, path string) string {
+	t.Helper()
+	in, _ := json.Marshal(map[string]any{"kind": "folder.check", "machine": e.fr.Machine(), "input": map[string]string{"folder": path}})
+	code, a, raw := postAction(t, e, string(in))
+	if code != http.StatusAccepted {
+		t.Fatalf("folder.check of %s: %d %s", path, code, raw)
+	}
+	testwait.Until(t, "folder.check of "+path, func() bool { a = readAction(t, e, a.ID); return a.State != ActionQueued })
+	ref := actionResult[FolderCheckResult](t, a).FolderRef
+	if a.State != ActionDone || ref == "" {
+		t.Fatalf("folder.check of %s: %+v", path, a)
+	}
+	return ref
 }
 
 // reportFolders sends a report of fr's folders from the env's reporter row.
