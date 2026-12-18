@@ -42,7 +42,7 @@ func TestReportPlanRecorded(t *testing.T) {
 		row := harness.Report{Name: "agy", Installed: true, Login: login,
 			Plan: []harness.PlanReading{{Window: "gemini-weekly", WindowMinutes: 10080, UsedPercent: 5, ResetsAt: &reset, ReadAt: at}}}
 		body, _ := json.Marshal(RunnerBeat{Protocol: ProtocolVersion, Capacity: 1, Probed: true, Generation: gen,
-			Capabilities: &queue.Capabilities{OS: "linux", Connector: testConnector, CLIs: []harness.Report{row}}})
+			Capabilities: &queue.Capabilities{OS: "linux", Machine: testConnector, CLIs: []harness.Report{row}}})
 		code, _ := raw(t, srv.URL, e.Token, "/api/v0/runner/heartbeat", string(body))
 		return code
 	}
@@ -122,7 +122,7 @@ func TestReportPlanRecordedFirst(t *testing.T) {
 		row := harness.Report{Name: "agy", Installed: true, Login: harness.LoginYes,
 			Plan: []harness.PlanReading{{Window: "gemini-weekly", WindowMinutes: 10080, UsedPercent: 5, ReadAt: at}}}
 		body, _ := json.Marshal(RunnerBeat{Protocol: ProtocolVersion, Probed: true, Generation: gen,
-			Capabilities: &queue.Capabilities{OS: "linux", Connector: testConnector, CLIs: []harness.Report{row}}})
+			Capabilities: &queue.Capabilities{OS: "linux", Machine: testConnector, CLIs: []harness.Report{row}}})
 		code, _ := raw(t, srv.URL, e.Token, "/api/v0/runner/heartbeat", string(body))
 		return code
 	}
@@ -153,7 +153,7 @@ func TestReportPlanRecordedFirst(t *testing.T) {
 	row := harness.Report{Name: "agy", Installed: true, Login: harness.LoginYes,
 		Plan: []harness.PlanReading{{Window: "gemini-weekly", WindowMinutes: 10080, UsedPercent: 7, ReadAt: t0}}}
 	body, _ := json.Marshal(RunnerBeat{Protocol: ProtocolVersion, Probed: true, Generation: 1,
-		Capabilities: &queue.Capabilities{OS: "linux", Connector: own, CLIs: []harness.Report{row}}})
+		Capabilities: &queue.Capabilities{OS: "linux", Machine: own, CLIs: []harness.Report{row}}})
 	if code, _ := raw(t, srv.URL, u.Token, "/api/v0/runner/heartbeat", string(body)); code != 200 {
 		t.Fatalf("the unnamed sign-in's report: %d", code)
 	}
@@ -200,7 +200,7 @@ func TestRefusedReportRecordsNoPlan(t *testing.T) {
 		row := harness.Report{Name: "agy", Installed: true, Login: harness.LoginYes,
 			Plan: []harness.PlanReading{{Window: "gemini-weekly", WindowMinutes: 10080, UsedPercent: 99, ReadAt: at}}}
 		body, _ := json.Marshal(RunnerBeat{Protocol: ProtocolVersion, Capacity: 1, Probed: true, Generation: gen,
-			Capabilities: &queue.Capabilities{OS: "linux", Connector: machine, CLIs: []harness.Report{row}}})
+			Capabilities: &queue.Capabilities{OS: "linux", Machine: machine, CLIs: []harness.Report{row}}})
 		code, _ := raw(t, srv.URL, unnamed.Token, "/api/v0/runner/heartbeat", string(body))
 		return code
 	}

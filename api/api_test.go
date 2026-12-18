@@ -96,7 +96,7 @@ func (e *env) checkFolder(t *testing.T, path string) string {
 // reportFolders sends a report of fr's folders from the env's reporter row.
 func (e *env) reportFolders(t *testing.T) {
 	t.Helper()
-	c := &queue.Capabilities{Connector: e.fr.Machine()}
+	c := &queue.Capabilities{Machine: e.fr.Machine()}
 	for _, f := range e.fr.List(queue.MaxFolders) {
 		c.Folders = append(c.Folders, queue.FolderInfo{Ref: f.Ref, Name: f.Name})
 	}
@@ -130,7 +130,11 @@ func (e *env) reportFolders(t *testing.T) {
 // startFlow instead.
 func (e *env) makeWorkspace(t *testing.T, ref, machine string, sandbox bool) string {
 	t.Helper()
-	body := fmt.Sprintf(`{"folder_ref":%q,"machine":%q,"sandbox":%v}`, ref, machine, sandbox)
+	mode := "direct"
+	if sandbox {
+		mode = "copy"
+	}
+	body := fmt.Sprintf(`{"folder_ref":%q,"machine":%q,"mode":%q}`, ref, machine, mode)
 	resp, raw := do(t, e.req(t, "POST", "/api/v0/workspaces", strings.NewReader(body)))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create workspace: %d %s", resp.StatusCode, raw)

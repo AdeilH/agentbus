@@ -575,7 +575,7 @@ func (r *Runner) workdirs() []string {
 // loadIn loads the space load finds in the first of the runner's workdirs
 // that holds it. When none does, it is ErrNoSpace only if no workdir holds
 // it at all: a record found in any of them that cannot be read, or a copy
-// that cannot be cleaned (isolation.ErrOldGit), is that error, never "no
+// made before 0.6.11 (isolation.ErrOldGit), is that error, never "no
 // copy". A path outside one workdir says nothing of the others, so it never
 // hides such an error.
 func (r *Runner) loadIn(load func(workdir string) (*isolation.Space, error)) (*isolation.Space, error) {
@@ -2416,10 +2416,10 @@ func (r *Runner) isolate(ctx context.Context, at *attempt, b isolation.Backend, 
 	return nil
 }
 
-// copyOldGit: the copy was made before 0.6.11, and loading it could not
-// clean it of a .git below its top that may lead to the person's repo
-// (isolation.ErrOldGit).
-const copyOldGit = "this workspace's copy was made by an older AgentBus and could not be brought up to date; close the session and start a new one"
+// copyOldGit: the copy was made before 0.6.11, and may hold a .git below its
+// top that leads to the person's repo (isolation.ErrOldGit). It is refused,
+// never repaired.
+const copyOldGit = "this workspace's copy was made by an AgentBus older than 0.6.11; close the session and start a new one"
 
 // checkpointStart names the checkpoint the turn's diff starts from: the
 // end of the session's latest turn whose changes control holds

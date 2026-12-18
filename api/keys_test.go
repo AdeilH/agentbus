@@ -1715,7 +1715,7 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 	// Seed an offline runner first, then advance clock past RunnerFresh so it
 	// can be removed while the runner registered next is online.
 	offlineRunner, err := e.q.RegisterRunner(queue.DefaultTeam, "offline-box", nil, queue.HashToken("tok-offline"),
-		&queue.Capabilities{Connector: "con_00000000000000ee"})
+		&queue.Capabilities{Machine: "con_00000000000000ee"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1723,7 +1723,7 @@ func TestEveryWriteRouteRefusesRevokedKeyAtHandlerEntry(t *testing.T) {
 	onlineRunner, err := e.q.RegisterRunner(queue.DefaultTeam, "online-box", nil, queue.HashToken("tok-online"),
 		&queue.Capabilities{
 			Wall:      &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy, queue.WallSandbox}},
-			Connector: machine,
+			Machine:   machine,
 			Inventory: &queue.Inventory{Turns: queue.Class{Total: 8}, FolderJobs: queue.Class{Total: 4}, CPUs: 4},
 			Folders:   []queue.FolderInfo{{Ref: ref, Name: "repo"}},
 		})
@@ -2535,7 +2535,7 @@ func TestTurnTokenEventStreamEndsOnAncestorRevoke(t *testing.T) {
 		r, err := e.q.RegisterRunner(queue.DefaultTeam, "fork-runner", nil, queue.HashToken("tok-fork"),
 			&queue.Capabilities{
 				Wall:      &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy, queue.WallSandbox}},
-				Connector: machine,
+				Machine:   machine,
 				Inventory: &queue.Inventory{Turns: queue.Class{Total: 4}, FolderJobs: queue.Class{Total: 4}, CPUs: 4},
 				Folders:   []queue.FolderInfo{{Ref: ref, Name: "repo"}},
 			})
@@ -2626,7 +2626,7 @@ func TestGETWorkRoutesRefuseRevokedKey(t *testing.T) {
 	r, err := e.q.RegisterRunner(queue.DefaultTeam, "work-runner", nil, queue.HashToken("tok-work"),
 		&queue.Capabilities{
 			Wall:      &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy, queue.WallSandbox}},
-			Connector: machine,
+			Machine:   machine,
 			Inventory: &queue.Inventory{Turns: queue.Class{Total: 4}, FolderJobs: queue.Class{Total: 4}, CPUs: 4},
 			Folders:   []queue.FolderInfo{{Ref: ref, Name: "repo"}},
 		})

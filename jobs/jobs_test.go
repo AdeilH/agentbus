@@ -120,7 +120,7 @@ func enrollOn(t *testing.T, srv *httptest.Server, capacity int, machine string) 
 	t.Helper()
 	var e Enrolled
 	if code := send(t, srv, enrollTok, "POST", "/api/v0/runner/register", EnrollRequest{Name: "r", Capacity: capacity, Protocol: ProtocolVersion,
-		Capabilities: &queue.Capabilities{Wall: &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy}}, Connector: machine}}, &e); code != 201 {
+		Capabilities: &queue.Capabilities{Wall: &queue.WallReport{Engine: "srt", Levels: []string{queue.WallCopy}}, Machine: machine}}, &e); code != 201 {
 		t.Fatalf("enroll: %d", code)
 	}
 	if !strings.HasPrefix(e.Token, runnerTokenPrefix) || len(e.Token) != len(runnerTokenPrefix)+64 {
@@ -235,7 +235,7 @@ func TestTakeLongPoll(t *testing.T) {
 // A runner's capabilities are checked at enroll and on its heartbeat.
 func TestEnrollCapabilities(t *testing.T) {
 	srv := newServer(t)
-	bad := &queue.Capabilities{Connector: "con_short"}
+	bad := &queue.Capabilities{Machine: "con_short"}
 	if code := send(t, srv, enrollTok, "POST", "/api/v0/runner/register", EnrollRequest{Name: "r", Capacity: 1, Protocol: ProtocolVersion, Capabilities: bad}, nil); code != 400 {
 		t.Fatalf("bad capabilities at enroll: %d", code)
 	}
@@ -247,7 +247,7 @@ func TestEnrollCapabilities(t *testing.T) {
 		t.Fatalf("bad capabilities on a heartbeat: %d", code)
 	}
 	var rn queue.Runner
-	good := &queue.Capabilities{OS: "linux", Arch: "arm64", Connector: testConnector}
+	good := &queue.Capabilities{OS: "linux", Arch: "arm64", Machine: testConnector}
 	if code := send(t, srv, e.Token, "POST", "/api/v0/runner/heartbeat", RunnerBeat{Protocol: ProtocolVersion, Generation: 1, Capacity: 1, Capabilities: good}, &rn); code != 200 ||
 		rn.Caps == nil || rn.Caps.Arch != "arm64" {
 		t.Fatalf("heartbeat: %d %+v", code, rn.Caps)
@@ -364,7 +364,7 @@ const testConnector = "con_0123456789abcdef"
 
 func testFolders(t *testing.T) (*folders.Registry, error) {
 	p := filepath.Join(t.TempDir(), "folders.json")
-	if err := os.WriteFile(p, []byte(`{"connector":"`+testConnector+`","folders":{}}`), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte(`{"machine":"`+testConnector+`","folders":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return folders.Open(p)

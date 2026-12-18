@@ -276,7 +276,7 @@ func pendingMachine(l queue.Login) PendingMachine {
 		p.Labels = []string{}
 	}
 	if l.Caps != nil {
-		p.OS, p.Arch, p.Machine = l.Caps.OS, l.Caps.Arch, l.Caps.MachineID()
+		p.OS, p.Arch, p.Machine = l.Caps.OS, l.Caps.Arch, l.Caps.Machine
 	}
 	return p
 }

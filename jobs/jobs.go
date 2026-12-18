@@ -765,8 +765,8 @@ func (s *Server) runnerBeat(w http.ResponseWriter, r *http.Request, rn queue.Run
 	newer := b.Capabilities != nil && b.Generation > rn.Generation
 	var named bool
 	var err error
-	if newer && rn.MachineID() == "" && b.Capabilities.MachineID() != "" {
-		mid := b.Capabilities.MachineID()
+	if newer && rn.MachineID() == "" && b.Capabilities.Machine != "" {
+		mid := b.Capabilities.Machine
 		named, err = s.cfg.Queue.NameMachine(rn.ID, mid)
 		if err == nil {
 			c := queue.Capabilities{}

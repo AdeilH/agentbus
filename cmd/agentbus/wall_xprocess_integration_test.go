@@ -169,7 +169,7 @@ func TestXProcWallReportAndRefusal(t *testing.T) {
 	}
 
 	// No srt: the Copy turn is refused before it starts, and says why.
-	j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(bare), "connector": bareMachine,
+	j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(bare), "machine": bareMachine,
 		"isolate": true, "agent": "claude", "prompt": "hi"})
 	j = waitJob(t, server, tok, j.ID)
 	var res queue.Result
@@ -188,7 +188,7 @@ func TestXProcWallReportAndRefusal(t *testing.T) {
 	// A wall: each harness's Copy turn runs inside it.
 	for _, h := range []string{"claude", "codex"} {
 		before := len(wallLines(t, log))
-		j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(walled), "connector": walledMachine,
+		j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(walled), "machine": walledMachine,
 			"isolate": true, "agent": h, "prompt": "hi"})
 		if j = waitJob(t, server, tok, j.ID); j.State != queue.Finished {
 			t.Fatalf("%s's Copy turn: %s %s", h, j.State, j.Result)
@@ -263,7 +263,7 @@ func TestXProcWallReportAndRefusal(t *testing.T) {
 	// A Direct turn runs with no wall, on either runner.
 	before := len(wallLines(t, log))
 	for folder, machine := range map[string]string{bare: bareMachine, walled: walledMachine} {
-		j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(folder), "connector": machine,
+		j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(folder), "machine": machine,
 			"agent": "claude", "prompt": "hi"})
 		if j = waitJob(t, server, tok, j.ID); j.State != queue.Finished || j.Spec.Wall != "" {
 			t.Fatalf("a Direct turn: wall %q, %s %s", j.Spec.Wall, j.State, j.Result)
@@ -305,7 +305,7 @@ func TestXProcWallClosesSocketsWhereANamespaceCanBeMade(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(stateOf(home), "logs", "service.log")); !strings.Contains(string(b), "runner.wall sockets=closed") {
 		t.Errorf("the runner did not say its walls close Unix sockets:\n%s", b)
 	}
-	j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(folder), "connector": machine,
+	j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(folder), "machine": machine,
 		"isolate": true, "agent": "claude", "prompt": "hi"})
 	if j = waitJob(t, server, tok, j.ID); j.State != queue.Finished {
 		t.Fatalf("the Copy turn: %s %s", j.State, j.Result)
@@ -341,7 +341,7 @@ func TestXProcWallRefusedReachesControl(t *testing.T) {
 	refused := "/tmp/agentbus-test-refused"
 	machine, _ := spawnWallRunner(t, x, "walled", walled, true, log, "ABTEST_FAKE_WALL_REFUSE="+refused)
 	waitFor(t, "the wall report", func() bool { return wallOf(t, x, "walled") != nil })
-	j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(walled), "connector": machine,
+	j := queueTurn(t, server, tok, map[string]any{"folder_ref": folders.Ref(walled), "machine": machine,
 		"isolate": true, "agent": "claude", "prompt": "hi"})
 	if j = waitJob(t, server, tok, j.ID); j.State != queue.Finished {
 		t.Fatalf("the Copy turn: %s %s", j.State, j.Result)

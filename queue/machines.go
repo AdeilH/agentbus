@@ -26,9 +26,9 @@ import (
 	"strings"
 )
 
-// machineCol is a runner row's machine id in SQL, read as MachineID reads it:
-// the current key, else the old one; empty before its first report.
-const machineCol = `COALESCE(NULLIF(json_extract(caps, '$.machine'), ''), NULLIF(json_extract(caps, '$.connector'), ''), '')`
+// machineCol is a runner row's machine id in SQL, as MachineID reads it:
+// empty before its first report.
+const machineCol = `COALESCE(json_extract(caps, '$.machine'), '')`
 
 // roleCol is a runner row's role in SQL: empty for a runner, RoleConnector for a
 // connector of a build before 0.5.
@@ -40,7 +40,7 @@ func (r Runner) MachineID() string {
 	if r.Caps == nil {
 		return ""
 	}
-	return r.Caps.MachineID()
+	return r.Caps.Machine
 }
 
 // MachineRows is every machine of team, one row each, newest seen first: the
@@ -133,12 +133,10 @@ var ErrMachineHeld = errors.New("queue: the machine belongs to another sign-in")
 // on a report that names none. It says whether the report names the row's
 // machine for the first time.
 func reportMachineTx(tx *sql.Tx, team, id, was string, rep *Capabilities) (bool, error) {
-	got := rep.MachineID()
+	got := rep.Machine
 	switch {
 	case got == "" && was != "":
-		// compat 0.6: drop connector. The id is kept under the key a runner
-		// sends it under.
-		rep.Connector, rep.Machine = was, ""
+		rep.Machine = was
 		return false, nil
 	case got == "" || got == was:
 		return false, nil
@@ -234,7 +232,7 @@ func (q *Queue) NameMachine(runnerID, machine string) (bool, error) {
 		if caps.Valid {
 			_ = json.Unmarshal([]byte(caps.String), &old)
 		}
-		named, err = reportMachineTx(tx, team, runnerID, old.MachineID(), &Capabilities{Machine: machine})
+		named, err = reportMachineTx(tx, team, runnerID, old.Machine, &Capabilities{Machine: machine})
 		if err != nil || !named {
 			return err
 		}

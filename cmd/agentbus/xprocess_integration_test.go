@@ -451,11 +451,11 @@ type turnStart struct {
 func (x *xproc) startTurnX(body map[string]any) (int, turnStart) {
 	x.t.Helper()
 	if body["session"] == nil && (body["folder_ref"] != nil || body["folder"] != nil) {
-		wsBody := map[string]any{"sandbox": true}
+		wsBody := map[string]any{"mode": "copy"}
 		if v, ok := body["isolate"].(bool); ok {
-			wsBody["sandbox"] = v
+			wsBody["mode"] = modeWord(v)
 		}
-		for from, to := range map[string]string{"folder": "folder", "folder_ref": "folder_ref", "machine": "machine", "connector": "machine", "mode": "mode"} {
+		for from, to := range map[string]string{"folder": "folder", "folder_ref": "folder_ref", "machine": "machine", "mode": "mode"} {
 			if v, ok := body[from]; ok {
 				wsBody[to] = v
 			}
